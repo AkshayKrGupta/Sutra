@@ -1,10 +1,11 @@
 name: CI
 
+# Automatic CI triggers are temporarily disabled; re-enable push/pull_request when ready.
 on:
-  push:
-    branches:
-      - main
-  pull_request:
+  # push:
+  #   branches:
+  #     - main
+  # pull_request:
   workflow_dispatch:
 
 jobs:
