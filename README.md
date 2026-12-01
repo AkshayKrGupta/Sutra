@@ -3,7 +3,7 @@
 **Connect the dots in your files.**  
 *Local File Intelligence for macOS*
 
-> **Status:** M1 — Persistence and File Discovery. Blueprint documents live in [`PID/`](PID/README.md).
+> **Status:** M2 — Extraction and OCR. Blueprint documents live in [`PID/`](PID/README.md).
 
 ## Overview
 
@@ -45,13 +45,13 @@ Sutra never uploads files, calls external AI APIs, requires an account, or colle
 
 ### 1. CLI & Core Modules (Swift Package Manager)
 
-Build all Swift package libraries (`SutraCore`, `SutraConfiguration`, `SutraIPC`, `SutraPersistence`, `SutraFileSystem`), `sutra`, and `SutraBackground`:
+Build all Swift package libraries (`SutraCore`, `SutraConfiguration`, `SutraIPC`, `SutraPersistence`, `SutraFileSystem`, `SutraVision`, `SutraExtraction`, `SutraProcessing`), `sutra`, and `SutraBackground`:
 
 ```bash
 swift build
 ```
 
-Run the SwiftPM test suite (persistence, migrations, writer lease, file discovery/reconciliation, CLI, and architecture boundary tests):
+Run the SwiftPM test suite (persistence, migrations, writer lease, file discovery/reconciliation, Vision OCR, document extractors, processing worker, CLI, and architecture boundary tests):
 
 ```bash
 swift test
@@ -75,6 +75,11 @@ swift run sutra scan ~/Downloads
 swift run sutra roots list
 swift run sutra status
 swift run sutra files --limit 25
+
+# Inspect extracted content, page/slide/sheet provenance, and OCR status
+swift run sutra inspect ~/Downloads/sample.pdf
+swift run sutra queue
+swift run sutra queue --failed --retry
 ```
 
 Sutra stores its local SQLite database at `~/Library/Application Support/Sutra/database/sutra.sqlite`. Original user files are never moved or copied into the database.
@@ -148,7 +153,10 @@ Sutra/
 │   ├── SutraConfiguration/    # Typed preferences, onboarding & capability models
 │   ├── SutraIPC/              # Versioned typed IPC request/response contracts
 │   ├── SutraPersistence/      # SQLite3 connections, WAL, writer lease, migrations, repositories
-│   └── SutraFileSystem/       # Scan-root validation, discovery, identity, and reconciliation
+│   ├── SutraFileSystem/       # Scan-root validation, discovery, identity, and reconciliation
+│   ├── SutraVision/           # On-device Apple Vision OCR wrapper
+│   ├── SutraExtraction/       # TXT, MD, RTF, CSV, JSON, PDFKit, bounded OOXML, and image extractors
+│   └── SutraProcessing/       # Bounded-concurrency resumable extraction/OCR job worker
 ├── Tests/                     # Swift Testing suites + module boundary checks
 ├── Distribution/              # Packaging, entitlements, and release notes (M7)
 ├── Documentation/             # ADR process and engineering boundaries

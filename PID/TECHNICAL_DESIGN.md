@@ -101,11 +101,13 @@ and avoid starving interactive search.
 
 Implementation notes: - PDFKit text extraction first; OCR pages that
 have no usable text. - Preserve page references for extracted PDF
-text. - DOCX/PPTX/XLSX can be processed using bounded ZIP/OOXML XML
-parsing. Defend against archive bombs and unbounded expansion. - Do not
-recursively unpack archives in v0.1. - Pages, Numbers and Keynote are
-deferred. - Unsupported files should still be indexed by name, path,
-type, size and dates.
+text. - RTF text extraction uses a pure-Swift parser (avoiding `AppKit`
+dependencies in shared extraction modules). - DOCX/PPTX/XLSX use bounded
+PKZIP (`zlib`) and `XMLParser` parsing with strict entry-count,
+per-entry, and total expanded-byte limits to defend against archive
+bombs and unbounded expansion. - Do not recursively unpack archives in
+v0.1. - Pages, Numbers and Keynote are deferred. - Unsupported files
+should still be indexed by name, path, type, size and dates.
 
 Define a `FileContentExtractor` protocol similar to:
 
@@ -303,6 +305,8 @@ sutra roots list
 sutra roots add ~/Downloads
 sutra roots remove <root-id>
 sutra scan ~/Downloads
+sutra files
+sutra inspect <file-id-or-path>
 sutra search "enterprise AI governance"
 sutra search "invoice" --type pdf
 sutra search "OTP" --in ocr

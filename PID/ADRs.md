@@ -223,3 +223,26 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
 -   Use provisional identifiers (`dev.sutra.Sutra`,
     `dev.sutra.Sutra.Background`, `dev.sutra.cli`) subject to ADR-001
     legal/domain clearance and M7 Developer ID signing setup.
+
+## ADR-027 --- M2 dependency-free RTF, bounded zlib OOXML, and deterministic UTType routing
+
+**Status:** Accepted
+
+-   Implement RTF plain-text extraction in pure Swift
+    (`RTFTextExtractor`) rather than importing `AppKit`'s
+    `NSAttributedString` `.rtf` parser, keeping `SutraExtraction`,
+    `SutraBackground`, and `sutra` completely free of GUI framework
+    dependencies.
+-   Implement OOXML (`DOCX`, `XLSX`, `PPTX`) archive reading via a
+    bounded PKZIP parser (`BoundedZipArchiveReader`) over system `zlib`
+    plus Foundation `XMLParser`, enforcing entry-count, single-entry, and
+    cumulative expanded-byte caps during streaming inflation to prevent
+    ZIP bombs with zero third-party dependencies.
+-   Use deterministic extension-to-`UTType` mapping (with
+    `UTType(importedAs:)` fallback for OOXML types) alongside stored
+    `UTType` so extraction routing does not depend on LaunchServices
+    availability.
+-   Store extracted text and per-page/slide/sheet provenance
+    (`sourceKind`, `recognitionLevel`, `detectedLanguage`, warnings) in
+    SQLite schema `v2` (`file_content`, `file_pages`), verifying
+    `fileRevisionToken` before committing job results.
