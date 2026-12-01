@@ -7,17 +7,26 @@ import Testing
 
 @Suite("Sutra CLI and Architecture Boundary Tests")
 struct SutraCLITests {
-    private static let testStoragePaths = SutraStoragePaths(
-        applicationSupportDirectory: URL(
-            fileURLWithPath: "/tmp/Sutra CLI AppSupport", isDirectory: true),
-        cachesDirectory: URL(fileURLWithPath: "/tmp/Sutra CLI Caches", isDirectory: true)
-    )
+    private func makeIsolatedSandbox() throws -> (base: URL, storagePaths: SutraStoragePaths) {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "Sutra CLI Sandbox-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let appSupport = base.appending(path: "App Support", directoryHint: .isDirectory)
+        let caches = base.appending(path: "Caches", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return (
+            base,
+            SutraStoragePaths(applicationSupportDirectory: appSupport, cachesDirectory: caches)
+        )
+    }
 
     @Test("Help command succeeds with usage text")
-    func helpCommand() {
-        let result = SutraCommandRunner.run(
+    func helpCommand() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let result = await SutraCommandRunner.run(
             arguments: ["sutra", "--help"],
-            storagePaths: Self.testStoragePaths
+            storagePaths: paths
         )
         #expect(result.exitCode == .success)
         #expect(result.stdout.contains("Sutra --- Connect the dots in your files."))
@@ -25,36 +34,31 @@ struct SutraCLITests {
     }
 
     @Test("Version command prints version and architecture")
-    func versionCommand() {
-        let result = SutraCommandRunner.run(
+    func versionCommand() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let result = await SutraCommandRunner.run(
             arguments: ["sutra", "--version"],
-            storagePaths: Self.testStoragePaths
+            storagePaths: paths
         )
         #expect(result.exitCode == .success)
         #expect(result.stdout.contains("sutra \(SutraBuildInfo.current.version)"))
     }
 
-    @Test("Status JSON output is versioned and valid")
-    func statusJSONCommand() throws {
-        let result = SutraCommandRunner.run(
-            arguments: ["sutra", "status", "--json"],
-            storagePaths: Self.testStoragePaths
-        )
-        #expect(result.exitCode == .success)
+    @Test("Doctor JSON output reports uninitialized database cleanly without creating it")
+    func doctorUninitializedJSON() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
 
-        let data = Data(result.stdout.utf8)
-        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        #expect(object?["schemaVersion"] as? Int == 1)
-        #expect(object?["command"] as? String == "status")
-    }
-
-    @Test("Doctor JSON output reports contract and storage paths")
-    func doctorJSONCommand() throws {
-        let result = SutraCommandRunner.run(
+        let result = await SutraCommandRunner.run(
             arguments: ["sutra", "doctor", "--json"],
-            storagePaths: Self.testStoragePaths
+            storagePaths: paths
         )
         #expect(result.exitCode == .success)
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: paths.databaseFileURL.path(percentEncoded: false)))
 
         let data = Data(result.stdout.utf8)
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -63,19 +67,81 @@ struct SutraCLITests {
 
         let payload = object?["data"] as? [String: Any]
         let buildInfo = payload?["buildInfo"] as? [String: Any]
-        #expect(buildInfo?["milestone"] as? String == "M0")
+        #expect(buildInfo?["milestone"] as? String == "M1")
         #expect(payload?["ipcContractVersion"] as? Int == IPCContractVersion.current)
-        #expect(
-            payload?["databasePath"] as? String
-                == "/tmp/Sutra CLI AppSupport/database/sutra.sqlite"
+        #expect(payload?["databaseExists"] as? Bool == false)
+    }
+
+    @Test("CLI rejects full-disk root '/' and supports roots, scan, files, status, and doctor")
+    func endToEndCLIFlow() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let folder = base.appending(path: "SampleDocs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("note".utf8).write(to: folder.appending(path: "notes.txt"))
+
+        // Reject full-disk scan root.
+        let rejected = await SutraCommandRunner.run(
+            arguments: ["sutra", "roots", "add", "/"],
+            storagePaths: paths
         )
+        #expect(rejected.exitCode == .permissionDenied)
+
+        // Scan explicit folder.
+        let scanResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "scan", folder.path(percentEncoded: false), "--json"],
+            storagePaths: paths
+        )
+        #expect(scanResult.exitCode == .success)
+
+        // Inspect stored files.
+        let filesResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "files", "--json"],
+            storagePaths: paths
+        )
+        #expect(filesResult.exitCode == .success)
+        #expect(filesResult.stdout.contains("notes.txt"))
+
+        // Status reflects persisted counts.
+        let statusResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "status", "--json"],
+            storagePaths: paths
+        )
+        #expect(statusResult.exitCode == .success)
+        let statusObj =
+            try JSONSerialization.jsonObject(with: Data(statusResult.stdout.utf8)) as? [String: Any]
+        let statusData = statusObj?["data"] as? [String: Any]
+        #expect(statusData?["scanRootCount"] as? Int == 1)
+        #expect(statusData?["indexedFileCount"] as? Int == 1)
+
+        // Remove root cleanly.
+        let removeResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "roots", "remove", folder.path(percentEncoded: false)],
+            storagePaths: paths
+        )
+        #expect(removeResult.exitCode == .success)
+
+        let listAfterRemove = await SutraCommandRunner.run(
+            arguments: ["sutra", "roots", "list", "--json"],
+            storagePaths: paths
+        )
+        #expect(listAfterRemove.exitCode == .success)
+        let listObj =
+            try JSONSerialization.jsonObject(with: Data(listAfterRemove.stdout.utf8))
+            as? [String: Any]
+        let listData = listObj?["data"] as? [Any]
+        #expect(listData?.isEmpty == true)
     }
 
     @Test("Unknown command exits with invalidArguments")
-    func unknownCommand() {
-        let result = SutraCommandRunner.run(
+    func unknownCommand() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let result = await SutraCommandRunner.run(
             arguments: ["sutra", "nonexistent"],
-            storagePaths: Self.testStoragePaths
+            storagePaths: paths
         )
         #expect(result.exitCode == .invalidArguments)
         #expect(result.stderr.contains("Unknown or unimplemented command"))

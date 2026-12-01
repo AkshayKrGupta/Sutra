@@ -3,9 +3,9 @@ import SutraCore
 
 @main
 struct SutraCLI {
-    static func main() {
+    static func main() async {
         let logger = SutraLogger(category: .cli)
-        let result = SutraCommandRunner.run(arguments: CommandLine.arguments)
+        let result = await SutraCommandRunner.run(arguments: CommandLine.arguments)
 
         if !result.stdout.isEmpty {
             FileHandle.standardOutput.write(Data(result.stdout.utf8))

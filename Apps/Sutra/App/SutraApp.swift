@@ -6,12 +6,16 @@ import SwiftUI
 @main
 struct SutraApp: App {
     @State private var overlayController = SearchOverlayController()
+    @State private var store = SutraAppStore()
 
     var body: some Scene {
         WindowGroup(SutraIdentity.productName) {
-            MainWindowView(onOpenSearchOverlay: {
-                overlayController.toggle()
-            })
+            MainWindowView(
+                store: store,
+                onOpenSearchOverlay: {
+                    overlayController.toggle()
+                }
+            )
         }
         .commands {
             CommandGroup(after: .toolbar) {

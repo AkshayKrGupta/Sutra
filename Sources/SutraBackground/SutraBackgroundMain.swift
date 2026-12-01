@@ -1,15 +1,17 @@
 import Foundation
 import SutraConfiguration
 import SutraCore
+import SutraFileSystem
 import SutraIPC
+import SutraPersistence
 
 /// Entry point for the per-user login background helper (`SutraBackground`).
 ///
-/// Full `SMAppService` registration, XPC listener, FSEvents, and durable indexing queue
+/// Full `SMAppService` registration, XPC listener, and FSEvents monitoring
 /// are scheduled for M5 per `PID/ROADMAP_AND_RELEASE.md`.
 @main
 struct SutraBackgroundMain {
-    static func main() {
+    static func main() async {
         let logger = SutraLogger(category: .background)
         let args = Array(CommandLine.arguments.dropFirst())
 
@@ -29,5 +31,23 @@ struct SutraBackgroundMain {
             "DatabasePath",
             sensitiveValue: paths.databaseFileURL.path(percentEncoded: false)
         )
+
+        if args.contains("--recover") {
+            do {
+                let db = try SutraDatabase(databaseURL: paths.databaseFileURL, mode: .readWrite)
+                let recovered = try await db.write { conn in
+                    let sessions = try ScanSessionRepository.markInterruptedSessions(on: conn)
+                    let jobs = try ProcessingJobRepository.recoverRunningJobs(on: conn)
+                    return (sessions, jobs)
+                }
+                logger.info(
+                    "Recovery complete sessions=\(recovered.0) jobs=\(recovered.1)"
+                )
+            } catch let error as SutraError {
+                logger.error(error)
+            } catch {
+                logger.warning("Recovery failed with unexpected error")
+            }
+        }
     }
 }

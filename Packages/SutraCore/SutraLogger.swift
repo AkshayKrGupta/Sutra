@@ -7,6 +7,7 @@ public enum SutraLogCategory: String, Sendable {
     case background
     case cli
     case persistence
+    case fileSystem
     case ipc
     case security
 }

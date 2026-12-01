@@ -52,4 +52,17 @@ public struct SutraStoragePaths: Sendable, Equatable {
     public var logsDirectory: URL {
         applicationSupportDirectory.appending(path: "logs", directoryHint: .isDirectory)
     }
+
+    /// Returns an unencoded filesystem path with any redundant trailing slash removed
+    /// (preserving `"/"` for the root directory).
+    public static func normalizedPath(for url: URL, resolvingSymlinks: Bool = true) -> String {
+        let target =
+            resolvingSymlinks
+            ? url.standardizedFileURL.resolvingSymlinksInPath() : url.standardizedFileURL
+        var path = target.path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") {
+            path.removeLast()
+        }
+        return path
+    }
 }

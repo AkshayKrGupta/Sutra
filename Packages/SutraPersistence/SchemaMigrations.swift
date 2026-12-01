@@ -1,0 +1,183 @@
+import Foundation
+import SutraCore
+
+/// Describes a single versioned SQLite schema migration.
+public struct SQLiteMigration: Sendable {
+    public let version: Int
+    public let name: String
+    public let sql: String
+
+    public init(version: Int, name: String, sql: String) {
+        self.version = version
+        self.name = name
+        self.sql = sql
+    }
+}
+
+/// Manages ordered, transactional SQLite schema migrations (`PID/TECHNICAL_DESIGN.md` section 7).
+public enum SchemaMigrations {
+    public static let latestVersion = 1
+
+    public static let all: [SQLiteMigration] = [
+        SQLiteMigration(
+            version: 1,
+            name: "m1_persistence_and_discovery",
+            sql: """
+                CREATE TABLE IF NOT EXISTS scan_roots (
+                    id TEXT PRIMARY KEY,
+                    path TEXT NOT NULL UNIQUE,
+                    display_name TEXT NOT NULL,
+                    bookmark_data BLOB,
+                    access_status TEXT NOT NULL,
+                    is_paused INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    last_scanned_at REAL,
+                    last_scan_status TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS files (
+                    id TEXT PRIMARY KEY,
+                    root_id TEXT NOT NULL REFERENCES scan_roots(id) ON DELETE CASCADE,
+                    volume_id TEXT,
+                    resource_id TEXT,
+                    path TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    file_extension TEXT NOT NULL,
+                    uti TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    created_at REAL,
+                    modified_at REAL,
+                    revision_token TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    last_seen_session_id TEXT,
+                    indexed_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_files_root_path
+                    ON files(root_id, path);
+                CREATE INDEX IF NOT EXISTS idx_files_root_identity
+                    ON files(root_id, volume_id, resource_id);
+                CREATE INDEX IF NOT EXISTS idx_files_status
+                    ON files(status);
+                CREATE INDEX IF NOT EXISTS idx_files_filename
+                    ON files(filename);
+
+                CREATE TABLE IF NOT EXISTS file_metadata (
+                    file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+                    localized_kind TEXT,
+                    is_directory INTEGER NOT NULL DEFAULT 0,
+                    is_package INTEGER NOT NULL DEFAULT 0,
+                    is_hidden INTEGER NOT NULL DEFAULT 0,
+                    is_symbolic_link INTEGER NOT NULL DEFAULT 0,
+                    content_type_description TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS scan_sessions (
+                    id TEXT PRIMARY KEY,
+                    root_id TEXT REFERENCES scan_roots(id) ON DELETE SET NULL,
+                    trigger_kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    started_at REAL NOT NULL,
+                    finished_at REAL,
+                    discovered_count INTEGER NOT NULL DEFAULT 0,
+                    added_count INTEGER NOT NULL DEFAULT 0,
+                    updated_count INTEGER NOT NULL DEFAULT 0,
+                    moved_count INTEGER NOT NULL DEFAULT 0,
+                    deleted_count INTEGER NOT NULL DEFAULT 0,
+                    inaccessible_count INTEGER NOT NULL DEFAULT 0,
+                    error_summary TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_scan_sessions_root_started
+                    ON scan_sessions(root_id, started_at DESC);
+
+                CREATE TABLE IF NOT EXISTS processing_jobs (
+                    id TEXT PRIMARY KEY,
+                    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                    job_type TEXT NOT NULL,
+                    priority INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    attempt_count INTEGER NOT NULL DEFAULT 0,
+                    max_attempts INTEGER NOT NULL DEFAULT 3,
+                    next_retry_at REAL,
+                    last_error_code TEXT,
+                    last_error_detail TEXT,
+                    file_revision_token TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    UNIQUE(file_id, job_type)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_processing_jobs_status_priority
+                    ON processing_jobs(status, priority ASC, created_at ASC);
+
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                """
+        )
+    ]
+
+    public static func migrateIfNeeded(
+        connection: SQLiteConnection,
+        migrations: [SQLiteMigration] = all,
+        logger: SutraLogger = SutraLogger(category: .persistence)
+    ) throws {
+        try connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at REAL NOT NULL
+            );
+            """
+        )
+
+        let existing = try appliedVersions(connection: connection)
+        let pending =
+            migrations
+            .filter { !existing.contains($0.version) }
+            .sorted { $0.version < $1.version }
+
+        for migration in pending {
+            try connection.inTransaction { conn in
+                try conn.execute(migration.sql)
+                let stmt = try conn.prepare(
+                    "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?);"
+                )
+                try stmt.bind(migration.version, at: 1)
+                try stmt.bind(migration.name, at: 2)
+                try stmt.bind(Date().timeIntervalSince1970, at: 3)
+                try stmt.step()
+            }
+            logger.info("Applied SQLite schema migration v\(migration.version): \(migration.name)")
+        }
+    }
+
+    public static func currentVersion(connection: SQLiteConnection) throws -> Int {
+        let tableExistsStmt = try connection.prepare(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations';"
+        )
+        guard try tableExistsStmt.step() else {
+            return 0
+        }
+        return try connection.scalarInt(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;"
+        )
+    }
+
+    private static func appliedVersions(connection: SQLiteConnection) throws -> Set<Int> {
+        let stmt = try connection.prepare("SELECT version FROM schema_migrations;")
+        var versions: Set<Int> = []
+        while try stmt.step() {
+            if let version = stmt.columnInt(0) {
+                versions.insert(version)
+            }
+        }
+        return versions
+    }
+}

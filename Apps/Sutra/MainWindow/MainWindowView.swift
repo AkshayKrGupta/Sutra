@@ -35,9 +35,10 @@ public enum MainSidebarSection: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Finder-inspired main management window shell for M0.
+/// Finder-inspired main management window shell.
 struct MainWindowView: View {
     @State private var selection: MainSidebarSection? = .overview
+    let store: SutraAppStore
     let onOpenSearchOverlay: () -> Void
 
     var body: some View {
@@ -49,18 +50,50 @@ struct MainWindowView: View {
             .navigationTitle(SutraIdentity.productName)
         } detail: {
             let active = selection ?? .overview
-            ContentUnavailableView {
-                Label(active.rawValue, systemImage: active.symbolName)
-            } description: {
-                Text(
-                    "\(SutraIdentity.productName) — \(SutraIdentity.tagline)\nProject foundation (\(SutraBuildInfo.current.milestone)) is ready. Local indexing and features begin in M1."
-                )
-            } actions: {
-                Button("Open Search Overlay") {
-                    onOpenSearchOverlay()
+            Group {
+                switch active {
+                case .overview:
+                    OverviewView(store: store) { destination in
+                        selection = destination
+                    }
+                case .search:
+                    FilesMetadataView(store: store)
+                case .locations:
+                    LocationsView(store: store)
+                case .activity:
+                    ActivityView(store: store)
+                case .organizer, .duplicates, .settings:
+                    ContentUnavailableView {
+                        Label(active.rawValue, systemImage: active.symbolName)
+                    } description: {
+                        Text(
+                            "\(active.rawValue) is scheduled for an upcoming milestone. Use Locations and Search to add folders and inspect stored metadata."
+                        )
+                    } actions: {
+                        Button("Open Search Overlay") {
+                            onOpenSearchOverlay()
+                        }
+                    }
                 }
             }
-            .frame(minWidth: 480, minHeight: 360)
+            .frame(minWidth: 580, minHeight: 420)
+            .safeAreaInset(edge: .bottom) {
+                if let errorMessage = store.errorMessage {
+                    HStack {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Dismiss") {
+                            store.errorMessage = nil
+                        }
+                    }
+                    .padding(10)
+                    .background(.bar)
+                }
+            }
+        }
+        .task {
+            await store.bootstrap()
         }
     }
 }

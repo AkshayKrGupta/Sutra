@@ -1,9 +1,10 @@
+import Foundation
 import Testing
 
 @testable import Sutra
 @testable import SutraCore
 
-@Suite("Sutra App Shell Tests")
+@Suite("Sutra App Shell and Store Tests")
 struct SutraAppTests {
     @Test("Sidebar sections include core MVP surfaces")
     func sidebarSections() {
@@ -17,6 +18,39 @@ struct SutraAppTests {
                 "Locations",
                 "Activity",
                 "Settings",
-            ])
+            ]
+        )
+    }
+
+    @Test("App store adds and scans a selected folder and loads stored metadata")
+    @MainActor
+    func storeFolderScanAndRemoval() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraAppStoreTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Inbox", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("invoice".utf8).write(to: folder.appending(path: "invoice.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(storagePaths: storage)
+        await store.addAndScanFolder(at: folder)
+
+        #expect(store.errorMessage == nil)
+        #expect(store.roots.count == 1)
+        #expect(store.activeFileCount == 1)
+        #expect(store.files.first?.file.filename == "invoice.txt")
+        #expect(store.recentSessions.first?.status == .completed)
+
+        if let rootID = store.roots.first?.id {
+            await store.removeRoot(id: rootID)
+        }
+        #expect(store.roots.isEmpty)
+        #expect(store.activeFileCount == 0)
     }
 }

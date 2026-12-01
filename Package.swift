@@ -11,6 +11,8 @@ let package = Package(
         .library(name: "SutraCore", targets: ["SutraCore"]),
         .library(name: "SutraConfiguration", targets: ["SutraConfiguration"]),
         .library(name: "SutraIPC", targets: ["SutraIPC"]),
+        .library(name: "SutraPersistence", targets: ["SutraPersistence"]),
+        .library(name: "SutraFileSystem", targets: ["SutraFileSystem"]),
         .executable(name: "sutra", targets: ["sutra"]),
         .executable(name: "SutraBackground", targets: ["SutraBackground"]),
     ],
@@ -29,14 +31,39 @@ let package = Package(
             dependencies: ["SutraCore"],
             path: "Packages/SutraIPC"
         ),
+        .target(
+            name: "SutraPersistence",
+            dependencies: ["SutraCore"],
+            path: "Packages/SutraPersistence",
+            linkerSettings: [
+                .linkedLibrary("sqlite3")
+            ]
+        ),
+        .target(
+            name: "SutraFileSystem",
+            dependencies: ["SutraCore", "SutraPersistence"],
+            path: "Packages/SutraFileSystem"
+        ),
         .executableTarget(
             name: "sutra",
-            dependencies: ["SutraCore", "SutraConfiguration", "SutraIPC"],
+            dependencies: [
+                "SutraCore",
+                "SutraConfiguration",
+                "SutraIPC",
+                "SutraPersistence",
+                "SutraFileSystem",
+            ],
             path: "Sources/sutra"
         ),
         .executableTarget(
             name: "SutraBackground",
-            dependencies: ["SutraCore", "SutraConfiguration", "SutraIPC"],
+            dependencies: [
+                "SutraCore",
+                "SutraConfiguration",
+                "SutraIPC",
+                "SutraPersistence",
+                "SutraFileSystem",
+            ],
             path: "Sources/SutraBackground"
         ),
         .testTarget(
@@ -55,8 +82,25 @@ let package = Package(
             path: "Tests/SutraIPCTests"
         ),
         .testTarget(
+            name: "SutraPersistenceTests",
+            dependencies: ["SutraPersistence", "SutraCore"],
+            path: "Tests/SutraPersistenceTests"
+        ),
+        .testTarget(
+            name: "SutraFileSystemTests",
+            dependencies: ["SutraFileSystem", "SutraPersistence", "SutraCore"],
+            path: "Tests/SutraFileSystemTests"
+        ),
+        .testTarget(
             name: "SutraCLITests",
-            dependencies: ["sutra", "SutraCore", "SutraConfiguration", "SutraIPC"],
+            dependencies: [
+                "sutra",
+                "SutraCore",
+                "SutraConfiguration",
+                "SutraIPC",
+                "SutraPersistence",
+                "SutraFileSystem",
+            ],
             path: "Tests/SutraCLITests"
         ),
     ],

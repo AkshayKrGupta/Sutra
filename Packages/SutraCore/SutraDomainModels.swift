@@ -1,0 +1,299 @@
+import Foundation
+
+/// Access state of a user-selected scan root.
+public enum RootAccessStatus: String, Sendable, Codable, Equatable {
+    case accessible
+    case permissionDenied
+    case missing
+    case unmounted
+}
+
+/// A folder explicitly selected by the user for local indexing.
+public struct ScanRoot: Sendable, Codable, Equatable, Identifiable {
+    public let id: UUID
+    public let path: String
+    public let displayName: String
+    public let bookmarkData: Data?
+    public let accessStatus: RootAccessStatus
+    public let isPaused: Bool
+    public let createdAt: Date
+    public let updatedAt: Date
+    public let lastScannedAt: Date?
+    public let lastScanStatus: String?
+
+    public init(
+        id: UUID = UUID(),
+        path: String,
+        displayName: String,
+        bookmarkData: Data? = nil,
+        accessStatus: RootAccessStatus = .accessible,
+        isPaused: Bool = false,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date(),
+        lastScannedAt: Date? = nil,
+        lastScanStatus: String? = nil
+    ) {
+        self.id = id
+        self.path = path
+        self.displayName = displayName
+        self.bookmarkData = bookmarkData
+        self.accessStatus = accessStatus
+        self.isPaused = isPaused
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.lastScannedAt = lastScannedAt
+        self.lastScanStatus = lastScanStatus
+    }
+}
+
+/// Lifecycle state of an indexed file record.
+public enum FileStatus: String, Sendable, Codable, Equatable {
+    case active
+    case missing
+    case inaccessible
+}
+
+/// Stable file identity and revision attributes (`PID/ARCHITECTURE.md` section 7).
+public struct FileIdentity: Sendable, Codable, Equatable {
+    public let volumeIdentifier: String?
+    public let resourceIdentifier: String?
+    public let revisionToken: String
+
+    public init(
+        volumeIdentifier: String? = nil,
+        resourceIdentifier: String? = nil,
+        revisionToken: String
+    ) {
+        self.volumeIdentifier = volumeIdentifier
+        self.resourceIdentifier = resourceIdentifier
+        self.revisionToken = revisionToken
+    }
+
+    public var hasPersistentSystemIdentity: Bool {
+        volumeIdentifier != nil && resourceIdentifier != nil
+    }
+}
+
+/// Core indexed file record stored in SQLite.
+public struct IndexedFile: Sendable, Codable, Equatable, Identifiable {
+    public let id: UUID
+    public let rootID: UUID
+    public let identity: FileIdentity
+    public let path: String
+    public let filename: String
+    public let fileExtension: String
+    public let uti: String
+    public let sizeBytes: Int64
+    public let createdAt: Date?
+    public let modifiedAt: Date?
+    public let status: FileStatus
+    public let lastSeenSessionID: UUID?
+    public let indexedAt: Date
+    public let updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        rootID: UUID,
+        identity: FileIdentity,
+        path: String,
+        filename: String,
+        fileExtension: String,
+        uti: String,
+        sizeBytes: Int64,
+        createdAt: Date?,
+        modifiedAt: Date?,
+        status: FileStatus = .active,
+        lastSeenSessionID: UUID? = nil,
+        indexedAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.rootID = rootID
+        self.identity = identity
+        self.path = path
+        self.filename = filename
+        self.fileExtension = fileExtension
+        self.uti = uti
+        self.sizeBytes = sizeBytes
+        self.createdAt = createdAt
+        self.modifiedAt = modifiedAt
+        self.status = status
+        self.lastSeenSessionID = lastSeenSessionID
+        self.indexedAt = indexedAt
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Extended filesystem metadata for an indexed file.
+public struct FileMetadataRecord: Sendable, Codable, Equatable {
+    public let fileID: UUID
+    public let localizedKind: String?
+    public let isDirectory: Bool
+    public let isPackage: Bool
+    public let isHidden: Bool
+    public let isSymbolicLink: Bool
+    public let contentTypeDescription: String?
+
+    public init(
+        fileID: UUID,
+        localizedKind: String? = nil,
+        isDirectory: Bool = false,
+        isPackage: Bool = false,
+        isHidden: Bool = false,
+        isSymbolicLink: Bool = false,
+        contentTypeDescription: String? = nil
+    ) {
+        self.fileID = fileID
+        self.localizedKind = localizedKind
+        self.isDirectory = isDirectory
+        self.isPackage = isPackage
+        self.isHidden = isHidden
+        self.isSymbolicLink = isSymbolicLink
+        self.contentTypeDescription = contentTypeDescription
+    }
+}
+
+/// Joined view of an indexed file and its metadata for inspection surfaces.
+public struct IndexedFileSummary: Sendable, Codable, Equatable, Identifiable {
+    public let file: IndexedFile
+    public let metadata: FileMetadataRecord?
+
+    public var id: UUID {
+        file.id
+    }
+
+    public init(file: IndexedFile, metadata: FileMetadataRecord?) {
+        self.file = file
+        self.metadata = metadata
+    }
+}
+
+/// How a scan session was initiated.
+public enum ScanTriggerKind: String, Sendable, Codable, Equatable {
+    case manual
+    case onboarding
+    case reconciliation
+    case fsevents
+}
+
+/// Lifecycle status of a scan session.
+public enum ScanSessionStatus: String, Sendable, Codable, Equatable {
+    case running
+    case completed
+    case failed
+    case interrupted
+    case cancelled
+}
+
+/// Durable record of a root scan pass.
+public struct ScanSession: Sendable, Codable, Equatable, Identifiable {
+    public let id: UUID
+    public let rootID: UUID?
+    public let triggerKind: ScanTriggerKind
+    public let status: ScanSessionStatus
+    public let startedAt: Date
+    public let finishedAt: Date?
+    public let discoveredCount: Int
+    public let addedCount: Int
+    public let updatedCount: Int
+    public let movedCount: Int
+    public let deletedCount: Int
+    public let inaccessibleCount: Int
+    public let errorSummary: String?
+
+    public init(
+        id: UUID = UUID(),
+        rootID: UUID?,
+        triggerKind: ScanTriggerKind,
+        status: ScanSessionStatus = .running,
+        startedAt: Date = Date(),
+        finishedAt: Date? = nil,
+        discoveredCount: Int = 0,
+        addedCount: Int = 0,
+        updatedCount: Int = 0,
+        movedCount: Int = 0,
+        deletedCount: Int = 0,
+        inaccessibleCount: Int = 0,
+        errorSummary: String? = nil
+    ) {
+        self.id = id
+        self.rootID = rootID
+        self.triggerKind = triggerKind
+        self.status = status
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+        self.discoveredCount = discoveredCount
+        self.addedCount = addedCount
+        self.updatedCount = updatedCount
+        self.movedCount = movedCount
+        self.deletedCount = deletedCount
+        self.inaccessibleCount = inaccessibleCount
+        self.errorSummary = errorSummary
+    }
+}
+
+/// Work types scheduled in the durable `processing_jobs` table.
+public enum ProcessingJobType: String, Sendable, Codable, Equatable {
+    case metadataIndex
+    case textExtraction
+    case ocr
+    case hashing
+    case aiClassification
+}
+
+/// Durable execution state for a processing job.
+public enum ProcessingJobStatus: String, Sendable, Codable, Equatable {
+    case queued
+    case running
+    case completed
+    case failed
+    case retryScheduled
+    case skipped
+}
+
+/// Durable job record for downstream extraction, OCR, hashing, and optional AI stages.
+public struct ProcessingJob: Sendable, Codable, Equatable, Identifiable {
+    public let id: UUID
+    public let fileID: UUID
+    public let jobType: ProcessingJobType
+    public let priority: Int
+    public let status: ProcessingJobStatus
+    public let attemptCount: Int
+    public let maxAttempts: Int
+    public let nextRetryAt: Date?
+    public let lastErrorCode: String?
+    public let lastErrorDetail: String?
+    public let fileRevisionToken: String
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        fileID: UUID,
+        jobType: ProcessingJobType,
+        priority: Int = 1,
+        status: ProcessingJobStatus = .queued,
+        attemptCount: Int = 0,
+        maxAttempts: Int = 3,
+        nextRetryAt: Date? = nil,
+        lastErrorCode: String? = nil,
+        lastErrorDetail: String? = nil,
+        fileRevisionToken: String,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.fileID = fileID
+        self.jobType = jobType
+        self.priority = priority
+        self.status = status
+        self.attemptCount = attemptCount
+        self.maxAttempts = maxAttempts
+        self.nextRetryAt = nextRetryAt
+        self.lastErrorCode = lastErrorCode
+        self.lastErrorDetail = lastErrorDetail
+        self.fileRevisionToken = fileRevisionToken
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
