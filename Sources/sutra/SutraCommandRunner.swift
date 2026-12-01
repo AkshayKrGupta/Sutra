@@ -1,8 +1,11 @@
 import Foundation
 import SutraCore
+import SutraExtraction
 import SutraFileSystem
 import SutraIPC
 import SutraPersistence
+import SutraProcessing
+import SutraVision
 
 /// Versioned CLI JSON envelope per TECHNICAL_DESIGN.md section 11.
 public struct CLIJSONEnvelope<Payload: Encodable & Sendable>: Encodable, Sendable {
@@ -29,7 +32,11 @@ public struct DoctorReport: Sendable, Codable, Equatable {
     public let databaseIntegrityOK: Bool?
     public let scanRootCount: Int
     public let activeFileCount: Int
+    public let extractedContentCount: Int
     public let queuedJobCount: Int
+    public let failedJobCount: Int
+    public let skippedJobCount: Int
+    public let visionOCRAvailable: Bool
     public let logsDirectoryPath: String
     public let status: String
 
@@ -44,7 +51,11 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         databaseIntegrityOK: Bool?,
         scanRootCount: Int,
         activeFileCount: Int,
+        extractedContentCount: Int,
         queuedJobCount: Int,
+        failedJobCount: Int,
+        skippedJobCount: Int,
+        visionOCRAvailable: Bool,
         logsDirectoryPath: String,
         status: String
     ) {
@@ -58,9 +69,53 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         self.databaseIntegrityOK = databaseIntegrityOK
         self.scanRootCount = scanRootCount
         self.activeFileCount = activeFileCount
+        self.extractedContentCount = extractedContentCount
         self.queuedJobCount = queuedJobCount
+        self.failedJobCount = failedJobCount
+        self.skippedJobCount = skippedJobCount
+        self.visionOCRAvailable = visionOCRAvailable
         self.logsDirectoryPath = logsDirectoryPath
         self.status = status
+    }
+}
+
+/// Combined scan and extraction report returned by `sutra scan --json`.
+public struct ScanCommandReport: Sendable, Codable, Equatable {
+    public let sessions: [ScanSession]
+    public let extraction: ExtractionBatchSummary?
+
+    public init(sessions: [ScanSession], extraction: ExtractionBatchSummary?) {
+        self.sessions = sessions
+        self.extraction = extraction
+    }
+}
+
+/// Queue counts and entries returned by `sutra queue --json`.
+public struct QueueStatusReport: Sendable, Codable, Equatable {
+    public let queuedCount: Int
+    public let runningCount: Int
+    public let completedCount: Int
+    public let retryScheduledCount: Int
+    public let failedCount: Int
+    public let skippedCount: Int
+    public let jobs: [ProcessingJob]
+
+    public init(
+        queuedCount: Int,
+        runningCount: Int,
+        completedCount: Int,
+        retryScheduledCount: Int,
+        failedCount: Int,
+        skippedCount: Int,
+        jobs: [ProcessingJob]
+    ) {
+        self.queuedCount = queuedCount
+        self.runningCount = runningCount
+        self.completedCount = completedCount
+        self.retryScheduledCount = retryScheduledCount
+        self.failedCount = failedCount
+        self.skippedCount = skippedCount
+        self.jobs = jobs
     }
 }
 
@@ -118,6 +173,18 @@ public enum SutraCommandRunner {
             return await handleScan(arguments: rest, storagePaths: storagePaths)
         case "files":
             return await handleFiles(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+        case "inspect":
+            return await handleInspect(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+        case "queue":
+            return await handleQueue(
                 arguments: rest,
                 storagePaths: storagePaths,
                 fileManager: fileManager
@@ -221,7 +288,11 @@ public enum SutraCommandRunner {
         var integrityOK: Bool?
         var rootCount = 0
         var activeFileCount = 0
+        var extractedContentCount = 0
         var queuedJobCount = 0
+        var failedJobCount = 0
+        var skippedJobCount = 0
+        let visionAvailable = VisionOCRService.isAvailable()
 
         if dbExists {
             do {
@@ -232,12 +303,18 @@ public enum SutraCommandRunner {
                 let counts = try await db.read { conn in
                     let roots = try ScanRootRepository.count(on: conn)
                     let files = try IndexedFileRepository.count(status: .active, on: conn)
-                    let jobs = try ProcessingJobRepository.count(status: .queued, on: conn)
-                    return (roots, files, jobs)
+                    let extracted = try FileContentRepository.count(on: conn)
+                    let queued = try ProcessingJobRepository.count(status: .queued, on: conn)
+                    let failed = try ProcessingJobRepository.count(status: .failed, on: conn)
+                    let skipped = try ProcessingJobRepository.count(status: .skipped, on: conn)
+                    return (roots, files, extracted, queued, failed, skipped)
                 }
                 rootCount = counts.0
                 activeFileCount = counts.1
-                queuedJobCount = counts.2
+                extractedContentCount = counts.2
+                queuedJobCount = counts.3
+                failedJobCount = counts.4
+                skippedJobCount = counts.5
             } catch let error as SutraError {
                 return failureResult(for: error)
             } catch {
@@ -268,7 +345,11 @@ public enum SutraCommandRunner {
             databaseIntegrityOK: integrityOK,
             scanRootCount: rootCount,
             activeFileCount: activeFileCount,
+            extractedContentCount: extractedContentCount,
             queuedJobCount: queuedJobCount,
+            failedJobCount: failedJobCount,
+            skippedJobCount: skippedJobCount,
+            visionOCRAvailable: visionAvailable,
             logsDirectoryPath: storagePaths.logsDirectory.path(percentEncoded: false),
             status: statusText
         )
@@ -289,11 +370,12 @@ public enum SutraCommandRunner {
             - Version: \(report.buildInfo.version) (\(report.buildInfo.architecture))
             - IPC Schema: v\(report.ipcContractVersion)
             - Helper State: \(report.helperState.rawValue) (M5 integration pending)
+            - Vision OCR: \(report.visionOCRAvailable ? "available" : "unavailable")
             - Database Path: \(report.databasePath) (exists: \(report.databaseExists ? "yes" : "no"))
             - Schema Version: v\(report.schemaVersion) (integrity: \(integrityLabel))
             - Scan Roots: \(report.scanRootCount)
-            - Active Files: \(report.activeFileCount)
-            - Queued Jobs: \(report.queuedJobCount)
+            - Active Files: \(report.activeFileCount) (extracted records: \(report.extractedContentCount))
+            - Jobs: queued=\(report.queuedJobCount), failed=\(report.failedJobCount), skipped=\(report.skippedJobCount)
             - Logs Directory: \(report.logsDirectoryPath)
             - Status: \(report.status)
             """
@@ -449,21 +531,39 @@ public enum SutraCommandRunner {
         storagePaths: SutraStoragePaths
     ) async -> CLIRunResult {
         let wantsJSON = arguments.contains("--json")
-        let positional = arguments.filter { $0 != "--json" }
+        let skipExtraction = arguments.contains("--no-extract")
+        let positional = arguments.filter { $0 != "--json" && $0 != "--no-extract" }
 
         guard positional.count <= 1 else {
             return CLIRunResult(
                 exitCode: .invalidArguments,
-                stderr: "Usage: sutra scan [<folder-path-or-root-id>] [--json]\n"
+                stderr: "Usage: sutra scan [<folder-path-or-root-id>] [--no-extract] [--json]\n"
             )
         }
 
         do {
             let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
             let scanner = FolderScanService(database: db, storagePaths: storagePaths)
+            let worker = ExtractionJobWorker(database: db)
 
-            guard let target = positional.first else {
-                let sessions = try await scanner.scanAllActiveRoots(triggerKind: .manual)
+            let sessions: [ScanSession]
+            let rootPathLabel: String?
+
+            if let target = positional.first {
+                let root: ScanRoot
+                if let existing = try await resolveRoot(identifier: target, in: db) {
+                    root = existing
+                } else {
+                    let expanded = NSString(string: target).expandingTildeInPath
+                    let url = URL(fileURLWithPath: expanded, isDirectory: true)
+                    root = try await scanner.addRoot(at: url)
+                }
+                let session = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+                sessions = [session]
+                rootPathLabel = root.path
+            } else {
+                sessions = try await scanner.scanAllActiveRoots(triggerKind: .manual)
+                rootPathLabel = nil
                 guard !sessions.isEmpty else {
                     return failureResult(
                         for: SutraError(
@@ -473,28 +573,25 @@ public enum SutraCommandRunner {
                         )
                     )
                 }
-                if wantsJSON {
-                    return encodeJSON(command: "scan", payload: sessions)
+            }
+
+            let extractionSummary: ExtractionBatchSummary? =
+                if skipExtraction {
+                    nil
+                } else {
+                    try await worker.processPendingJobs()
                 }
-                let lines = sessions.map { formatSessionSummary($0, rootPath: nil) }
-                return CLIRunResult(exitCode: .success, stdout: lines.joined())
-            }
-            let root: ScanRoot
-            if let existing = try await resolveRoot(identifier: target, in: db) {
-                root = existing
-            } else {
-                let expanded = NSString(string: target).expandingTildeInPath
-                let url = URL(fileURLWithPath: expanded, isDirectory: true)
-                root = try await scanner.addRoot(at: url)
-            }
-            let session = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+
             if wantsJSON {
-                return encodeJSON(command: "scan", payload: session)
+                let report = ScanCommandReport(sessions: sessions, extraction: extractionSummary)
+                return encodeJSON(command: "scan", payload: report)
             }
-            return CLIRunResult(
-                exitCode: .success,
-                stdout: formatSessionSummary(session, rootPath: root.path)
-            )
+
+            var output = sessions.map { formatSessionSummary($0, rootPath: rootPathLabel) }.joined()
+            if let extractionSummary {
+                output += formatExtractionSummary(extractionSummary)
+            }
+            return CLIRunResult(exitCode: .success, stdout: output)
         } catch let error as SutraError {
             return failureResult(for: error)
         } catch {
@@ -637,6 +734,248 @@ public enum SutraCommandRunner {
         }
     }
 
+    // MARK: - inspect
+
+    private static func handleInspect(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        let wantsJSON = arguments.contains("--json")
+        let positional = arguments.filter { $0 != "--json" }
+
+        guard positional.count == 1, let identifier = positional.first else {
+            return CLIRunResult(
+                exitCode: .invalidArguments,
+                stderr: "Usage: sutra inspect <file-id-or-path> [--json]\n"
+            )
+        }
+
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard fileManager.fileExists(atPath: dbPath) else {
+            return failureResult(
+                for: SutraError(
+                    code: .indexUnavailable,
+                    userMessage: "No index database exists yet. Run 'sutra scan <folder>' first."
+                )
+            )
+        }
+
+        do {
+            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+            let maybeFile: IndexedFile?
+            if let uuid = UUID(uuidString: identifier) {
+                maybeFile = try await db.read { conn in
+                    try IndexedFileRepository.find(byID: uuid, on: conn)
+                }
+            } else {
+                let expanded = NSString(string: identifier).expandingTildeInPath
+                let canonical = SutraStoragePaths.normalizedPath(
+                    for: URL(fileURLWithPath: expanded),
+                    resolvingSymlinks: true
+                )
+                maybeFile = try await db.read { conn in
+                    if let exact = try IndexedFileRepository.find(byPath: canonical, on: conn) {
+                        return exact
+                    }
+                    return try IndexedFileRepository.find(byPath: expanded, on: conn)
+                }
+            }
+
+            guard let file = maybeFile else {
+                return failureResult(
+                    for: SutraError(
+                        code: .invalidInput,
+                        userMessage: "No indexed file matched '\(identifier)'."
+                    )
+                )
+            }
+
+            let detail = try await db.read { conn -> FileInspectionDetail in
+                let summaries = try IndexedFileRepository.listSummaries(
+                    rootID: file.rootID,
+                    status: nil,
+                    limit: 5_000,
+                    on: conn
+                )
+                let summary =
+                    summaries.first(where: { $0.id == file.id })
+                    ?? IndexedFileSummary(file: file, metadata: nil)
+                let content = try FileContentRepository.find(fileID: file.id, on: conn)
+                let pages = try FileContentRepository.listPages(fileID: file.id, on: conn)
+                return FileInspectionDetail(summary: summary, content: content, pages: pages)
+            }
+
+            if wantsJSON {
+                return encodeJSON(command: "inspect", payload: detail)
+            }
+
+            var lines = [
+                "File: \(detail.summary.file.filename) (\(detail.summary.file.status.rawValue))",
+                "Path: \(detail.summary.file.path)",
+                "Type: \(detail.summary.metadata?.localizedKind ?? detail.summary.file.uti)",
+                "Size: \(detail.summary.file.sizeBytes) bytes",
+            ]
+            if let content = detail.content {
+                lines.append(
+                    "Extraction: \(content.status.rawValue) via \(content.extractorID) v\(content.extractorVersion) (\(content.pageCount) pages, \(content.characterCount) chars)"
+                )
+                if !content.warnings.isEmpty {
+                    lines.append("Warnings: \(content.warnings.joined(separator: "; "))")
+                }
+                if !detail.pages.isEmpty {
+                    for page in detail.pages {
+                        let header = page.label ?? "Page \(page.pageNumber)"
+                        let ocrInfo =
+                            page.recognitionLevel.map { " [OCR:\($0)]" } ?? ""
+                        let langInfo =
+                            page.detectedLanguage.map { " [lang:\($0)]" } ?? ""
+                        let preview = String(page.text.prefix(160))
+                            .replacingOccurrences(of: "\n", with: " ")
+                        lines.append(
+                            "  - \(header) (\(page.sourceKind.rawValue)\(ocrInfo)\(langInfo)): \(preview)"
+                        )
+                    }
+                }
+            } else {
+                lines.append("Extraction: not extracted yet")
+            }
+            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        } catch let error as SutraError {
+            return failureResult(for: error)
+        } catch {
+            return failureResult(
+                for: SutraError(
+                    code: .databaseFailure,
+                    userMessage: "Failed to inspect stored file.",
+                    diagnosticDetail: String(describing: error)
+                )
+            )
+        }
+    }
+
+    // MARK: - queue
+
+    private static func handleQueue(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        var wantsJSON = false
+        var failedOnly = false
+        var shouldRetry = false
+        var limit = 50
+
+        var index = 0
+        while index < arguments.count {
+            let arg = arguments[index]
+            switch arg {
+            case "--json":
+                wantsJSON = true
+                index += 1
+            case "--failed":
+                failedOnly = true
+                index += 1
+            case "--retry":
+                shouldRetry = true
+                index += 1
+            case "--limit":
+                guard index + 1 < arguments.count, let parsed = Int(arguments[index + 1]),
+                    parsed > 0
+                else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Invalid '--limit' value.\n"
+                    )
+                }
+                limit = parsed
+                index += 2
+            default:
+                return CLIRunResult(
+                    exitCode: .invalidArguments,
+                    stderr: "Unsupported option '\(arg)' for 'queue'.\n"
+                )
+            }
+        }
+
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard fileManager.fileExists(atPath: dbPath) else {
+            return failureResult(
+                for: SutraError(
+                    code: .indexUnavailable,
+                    userMessage: "No index database exists yet. Run 'sutra scan <folder>' first."
+                )
+            )
+        }
+
+        do {
+            if shouldRetry {
+                let rwDB = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL,
+                    mode: .readWrite
+                )
+                _ = try await rwDB.write { conn in
+                    try ProcessingJobRepository.resetFailedJobs(on: conn)
+                }
+                let worker = ExtractionJobWorker(database: rwDB)
+                _ = try await worker.processPendingJobs()
+            }
+
+            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+            let resolvedFailedOnly = failedOnly
+            let resolvedLimit = limit
+            let report = try await db.read { conn -> QueueStatusReport in
+                let queued = try ProcessingJobRepository.count(status: .queued, on: conn)
+                let running = try ProcessingJobRepository.count(status: .running, on: conn)
+                let completed = try ProcessingJobRepository.count(status: .completed, on: conn)
+                let retry = try ProcessingJobRepository.count(status: .retryScheduled, on: conn)
+                let failed = try ProcessingJobRepository.count(status: .failed, on: conn)
+                let skipped = try ProcessingJobRepository.count(status: .skipped, on: conn)
+                let filterStatuses: [ProcessingJobStatus]? =
+                    resolvedFailedOnly ? [.failed, .retryScheduled, .skipped] : nil
+                let jobs = try ProcessingJobRepository.listJobs(
+                    statuses: filterStatuses,
+                    limit: resolvedLimit,
+                    on: conn
+                )
+                return QueueStatusReport(
+                    queuedCount: queued,
+                    runningCount: running,
+                    completedCount: completed,
+                    retryScheduledCount: retry,
+                    failedCount: failed,
+                    skippedCount: skipped,
+                    jobs: jobs
+                )
+            }
+
+            if wantsJSON {
+                return encodeJSON(command: "queue", payload: report)
+            }
+
+            var lines = [
+                "Queue Summary: queued=\(report.queuedCount) running=\(report.runningCount) completed=\(report.completedCount) retry=\(report.retryScheduledCount) failed=\(report.failedCount) skipped=\(report.skippedCount)"
+            ]
+            for job in report.jobs {
+                let detail = job.lastErrorDetail.map { " — \($0)" } ?? ""
+                lines.append(
+                    "  \(job.jobType.rawValue)\t\(job.status.rawValue)\tattempts=\(job.attemptCount)/\(job.maxAttempts)\tfile=\(job.fileID.uuidString)\(detail)"
+                )
+            }
+            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        } catch let error as SutraError {
+            return failureResult(for: error)
+        } catch {
+            return failureResult(
+                for: SutraError(
+                    code: .databaseFailure,
+                    userMessage: "Failed to inspect processing queue.",
+                    diagnosticDetail: String(describing: error)
+                )
+            )
+        }
+    }
+
     // MARK: - Helpers
 
     private static func resolveRoot(
@@ -667,6 +1006,12 @@ public enum SutraCommandRunner {
             Scan \(session.status.rawValue): \(targetLabel)
             - Discovered: \(session.discoveredCount)
             - Added: \(session.addedCount), Updated: \(session.updatedCount), Moved: \(session.movedCount), Missing: \(session.deletedCount), Inaccessible: \(session.inaccessibleCount)
+            """ + "\n"
+    }
+
+    private static func formatExtractionSummary(_ summary: ExtractionBatchSummary) -> String {
+        return """
+            Extraction: processed=\(summary.processedCount) extracted=\(summary.extractedCount) skipped=\(summary.skippedCount) retry=\(summary.retryScheduledCount) failed=\(summary.failedCount)
             """ + "\n"
     }
 
@@ -711,9 +1056,13 @@ public enum SutraCommandRunner {
               roots list [--json]               List user-selected folder locations
               roots add <path> [--json]         Register a folder location for indexing
               roots remove <id|path> [--json]   Remove a folder location and its index rows
-              scan [<path|id>] [--json]         Discover and reconcile files in selected folder(s)
+              scan [<path|id>] [--no-extract] [--json]
+                                                Discover, reconcile, and extract selected folder(s)
               files [--root <id|path>] [--status <state>] [--limit <n>] [--json]
                                                 Inspect stored file metadata
+              inspect <file-id|path> [--json]   Inspect extracted content and page/OCR provenance
+              queue [--failed] [--retry] [--limit <n>] [--json]
+                                                Inspect or retry extraction/OCR jobs
               doctor [--json]                   Run local database and diagnostic checks
               version                           Print version information
               help                              Show this help message

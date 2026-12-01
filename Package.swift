@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "SutraFileSystem", targets: ["SutraFileSystem"]),
         .library(name: "SutraVision", targets: ["SutraVision"]),
         .library(name: "SutraExtraction", targets: ["SutraExtraction"]),
+        .library(name: "SutraProcessing", targets: ["SutraProcessing"]),
         .executable(name: "sutra", targets: ["sutra"]),
         .executable(name: "SutraBackground", targets: ["SutraBackground"]),
     ],
@@ -59,6 +60,11 @@ let package = Package(
                 .linkedLibrary("z")
             ]
         ),
+        .target(
+            name: "SutraProcessing",
+            dependencies: ["SutraCore", "SutraPersistence", "SutraExtraction"],
+            path: "Packages/SutraProcessing"
+        ),
         .executableTarget(
             name: "sutra",
             dependencies: [
@@ -67,6 +73,9 @@ let package = Package(
                 "SutraIPC",
                 "SutraPersistence",
                 "SutraFileSystem",
+                "SutraVision",
+                "SutraExtraction",
+                "SutraProcessing",
             ],
             path: "Sources/sutra"
         ),
@@ -78,6 +87,9 @@ let package = Package(
                 "SutraIPC",
                 "SutraPersistence",
                 "SutraFileSystem",
+                "SutraVision",
+                "SutraExtraction",
+                "SutraProcessing",
             ],
             path: "Sources/SutraBackground"
         ),
@@ -120,6 +132,18 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "SutraProcessingTests",
+            dependencies: [
+                "SutraProcessing",
+                "SutraFileSystem",
+                "SutraPersistence",
+                "SutraExtraction",
+                "SutraVision",
+                "SutraCore",
+            ],
+            path: "Tests/SutraProcessingTests"
+        ),
+        .testTarget(
             name: "SutraCLITests",
             dependencies: [
                 "sutra",
@@ -128,6 +152,7 @@ let package = Package(
                 "SutraIPC",
                 "SutraPersistence",
                 "SutraFileSystem",
+                "SutraProcessing",
             ],
             path: "Tests/SutraCLITests"
         ),

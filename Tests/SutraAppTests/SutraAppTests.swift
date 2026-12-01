@@ -44,8 +44,13 @@ struct SutraAppTests {
         #expect(store.errorMessage == nil)
         #expect(store.roots.count == 1)
         #expect(store.activeFileCount == 1)
+        #expect(store.extractedContentCount == 1)
+        #expect(store.completedJobCount == 1)
         #expect(store.files.first?.file.filename == "invoice.txt")
         #expect(store.recentSessions.first?.status == .completed)
+
+        await store.loadInspection(for: store.files.first?.id)
+        #expect(store.selectedInspection?.content?.fullText == "invoice")
 
         if let rootID = store.roots.first?.id {
             await store.removeRoot(id: rootID)

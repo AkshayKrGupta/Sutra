@@ -4,6 +4,7 @@ import SutraCore
 import SutraFileSystem
 import SutraIPC
 import SutraPersistence
+import SutraProcessing
 
 /// Entry point for the per-user login background helper (`SutraBackground`).
 ///
@@ -32,7 +33,7 @@ struct SutraBackgroundMain {
             sensitiveValue: paths.databaseFileURL.path(percentEncoded: false)
         )
 
-        if args.contains("--recover") {
+        if args.contains("--recover") || args.contains("--process") {
             do {
                 let db = try SutraDatabase(databaseURL: paths.databaseFileURL, mode: .readWrite)
                 let recovered = try await db.write { conn in
@@ -43,10 +44,18 @@ struct SutraBackgroundMain {
                 logger.info(
                     "Recovery complete sessions=\(recovered.0) jobs=\(recovered.1)"
                 )
+
+                if args.contains("--process") && !prefs.isIndexingPaused {
+                    let worker = ExtractionJobWorker(database: db)
+                    let summary = try await worker.processPendingJobs()
+                    logger.info(
+                        "Background extraction pass processed=\(summary.processedCount) extracted=\(summary.extractedCount) skipped=\(summary.skippedCount) failed=\(summary.failedCount)"
+                    )
+                }
             } catch let error as SutraError {
                 logger.error(error)
             } catch {
-                logger.warning("Recovery failed with unexpected error")
+                logger.warning("Background work failed with unexpected error")
             }
         }
     }

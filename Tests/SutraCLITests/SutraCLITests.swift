@@ -103,6 +103,33 @@ struct SutraCLITests {
         #expect(filesResult.exitCode == .success)
         #expect(filesResult.stdout.contains("notes.txt"))
 
+        // Inspect extracted content & provenance.
+        let notePath = folder.appending(path: "notes.txt").path(percentEncoded: false)
+        let inspectResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "inspect", notePath, "--json"],
+            storagePaths: paths
+        )
+        #expect(inspectResult.exitCode == .success)
+        let inspectObj =
+            try JSONSerialization.jsonObject(with: Data(inspectResult.stdout.utf8))
+            as? [String: Any]
+        let inspectData = inspectObj?["data"] as? [String: Any]
+        let contentObj = inspectData?["content"] as? [String: Any]
+        #expect(contentObj?["status"] as? String == "extracted")
+        #expect(contentObj?["fullText"] as? String == "note")
+
+        // Inspect queue status.
+        let queueResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "queue", "--json"],
+            storagePaths: paths
+        )
+        #expect(queueResult.exitCode == .success)
+        let queueObj =
+            try JSONSerialization.jsonObject(with: Data(queueResult.stdout.utf8)) as? [String: Any]
+        let queueData = queueObj?["data"] as? [String: Any]
+        #expect(queueData?["completedCount"] as? Int == 1)
+        #expect(queueData?["queuedCount"] as? Int == 0)
+
         // Status reflects persisted counts.
         let statusResult = await SutraCommandRunner.run(
             arguments: ["sutra", "status", "--json"],
