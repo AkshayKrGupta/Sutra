@@ -13,6 +13,8 @@ let package = Package(
         .library(name: "SutraIPC", targets: ["SutraIPC"]),
         .library(name: "SutraPersistence", targets: ["SutraPersistence"]),
         .library(name: "SutraFileSystem", targets: ["SutraFileSystem"]),
+        .library(name: "SutraVision", targets: ["SutraVision"]),
+        .library(name: "SutraExtraction", targets: ["SutraExtraction"]),
         .executable(name: "sutra", targets: ["sutra"]),
         .executable(name: "SutraBackground", targets: ["SutraBackground"]),
     ],
@@ -43,6 +45,19 @@ let package = Package(
             name: "SutraFileSystem",
             dependencies: ["SutraCore", "SutraPersistence"],
             path: "Packages/SutraFileSystem"
+        ),
+        .target(
+            name: "SutraVision",
+            dependencies: ["SutraCore"],
+            path: "Packages/SutraVision"
+        ),
+        .target(
+            name: "SutraExtraction",
+            dependencies: ["SutraCore", "SutraVision"],
+            path: "Packages/SutraExtraction",
+            linkerSettings: [
+                .linkedLibrary("z")
+            ]
         ),
         .executableTarget(
             name: "sutra",
@@ -90,6 +105,19 @@ let package = Package(
             name: "SutraFileSystemTests",
             dependencies: ["SutraFileSystem", "SutraPersistence", "SutraCore"],
             path: "Tests/SutraFileSystemTests"
+        ),
+        .testTarget(
+            name: "SutraVisionTests",
+            dependencies: ["SutraVision", "SutraCore"],
+            path: "Tests/SutraVisionTests"
+        ),
+        .testTarget(
+            name: "SutraExtractionTests",
+            dependencies: ["SutraExtraction", "SutraVision", "SutraCore"],
+            path: "Tests/SutraExtractionTests",
+            linkerSettings: [
+                .linkedLibrary("z")
+            ]
         ),
         .testTarget(
             name: "SutraCLITests",
