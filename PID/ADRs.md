@@ -1,0 +1,225 @@
+# Sutra --- Architecture Decision Records
+
+This file records decisions that should remain stable unless explicitly
+revisited through a documented ADR.
+
+## ADR-001 --- Product identity
+
+**Status:** Accepted
+
+-   Product name: Sutra.
+-   Tagline: "Connect the dots in your files."
+-   Category descriptor: Local File Intelligence for macOS.
+-   CLI command: `sutra`.
+
+The name is selected as the project identity, but legal and availability
+clearance is still required. Do not assume domain or trademark
+availability.
+
+## ADR-002 --- Local-first and offline-first
+
+**Status:** Accepted
+
+All file indexing, extraction, OCR, search and optional AI processing
+happen locally. No cloud services, external AI APIs, uploads, accounts,
+analytics or telemetry.
+
+## ADR-003 --- User-selected indexing roots
+
+**Status:** Accepted
+
+Sutra indexes only folders explicitly selected by the user. No full-disk
+scan by default. Respect macOS TCC and permission boundaries.
+
+## ADR-004 --- Native macOS stack
+
+**Status:** Accepted
+
+Swift 6, SwiftUI and AppKit. Use native Apple frameworks where suitable.
+
+## ADR-005 --- Apple Silicon first
+
+**Status:** Accepted
+
+Initial target is arm64. macOS 26 is the proposed minimum OS, subject to
+API/SDK validation. Intel compatibility is deferred.
+
+## ADR-006 --- SQLite and FTS5
+
+**Status:** Accepted
+
+Use local SQLite with FTS5 for structured metadata and full-text
+retrieval. The database is a rebuildable index/cache, not a store for
+original file binaries.
+
+## ADR-007 --- AFM is optional
+
+**Status:** Accepted
+
+Apple Foundation Models enhance the product but are not a dependency for
+core search, indexing, OCR or duplicate detection.
+
+## ADR-008 --- Never configure Apple Intelligence on the user's behalf
+
+**Status:** Accepted
+
+Sutra must not enable Apple Intelligence or accept Apple's system
+agreements. Inspect framework availability and explain user-controlled
+setup when relevant. Do not infer a specific setup failure without an
+explicit system signal.
+
+## ADR-009 --- Floating search is the primary interaction
+
+**Status:** Accepted
+
+Use an AppKit `NSPanel` with SwiftUI content. Shortcut is configurable;
+no final default shortcut has been selected.
+
+## ADR-010 --- Command mode and future Ask mode
+
+**Status:** Accepted
+
+-   Normal typing: file search.
+-   `>` prefix: command mode.
+-   `?` prefix: reserved for future Ask My Files.
+
+## ADR-011 --- Per-user background helper
+
+**Status:** Accepted
+
+Use a login-started per-user helper via ServiceManagement. No privileged
+root daemon.
+
+## ADR-012 --- One logical database writer
+
+**Status:** Accepted
+
+The helper owns normal indexing/processing writes. GUI/CLI submit
+mutations through XPC. Read-only connections are allowed. Foreground CLI
+writing requires an exclusive writer lease if helper is unavailable.
+
+## ADR-013 --- Review-first file operations
+
+**Status:** Accepted
+
+No autonomous moves or deletion. Move to macOS Trash, journal
+operations, revalidate file identity/revision and support restore/undo
+where possible.
+
+## ADR-014 --- Similarity is not duplication
+
+**Status:** Accepted
+
+Exact duplicates require hash confirmation. Near-duplicate and visually
+similar images are separate categories. Never auto-select similar images
+for deletion.
+
+## ADR-015 --- No account or sign-in
+
+**Status:** Accepted
+
+Sutra has no account, login, registration or cloud identity requirement.
+
+## ADR-016 --- Optional LocalAuthentication app lock
+
+**Status:** Accepted
+
+Use LocalAuthentication with `.deviceOwnerAuthentication`. No
+Sutra-managed password and no storage/access to biometric data. The OS
+presents available authentication methods.
+
+## ADR-017 --- GUI lock is not database encryption
+
+**Status:** Accepted
+
+App lock protects the GUI against casual access. It does not encrypt
+SQLite or prevent another process under the same macOS user from
+accessing local data. CLI remains independently usable. Database
+encryption is deferred.
+
+## ADR-018 --- Native, beginner-friendly design
+
+**Status:** Accepted
+
+Use native macOS conventions, semantic colours, SF Symbols and system
+typography. Avoid generic AI-dashboard styling. Support light/dark mode
+and accessibility.
+
+## ADR-019 --- Progressive disclosure and optional onboarding
+
+**Status:** Accepted
+
+Onboarding is brief and skippable. Deterministic indexing/search begins
+without requiring AFM, background helper setup or app lock.
+
+## ADR-020 --- AFM structured and advisory output
+
+**Status:** Accepted
+
+AFM output must be structured, validated and versioned. It cannot
+execute SQL, commands, paths or filesystem operations. AI
+recommendations are never approval.
+
+## ADR-021 --- MVP is deterministic-first
+
+**Status:** Accepted
+
+Deliver indexing, extraction, OCR, FTS5 search, CLI and overlay before
+advanced conversational AI. Ask My Files and Smart Collections are
+deferred.
+
+## ADR-022 --- Folder organisation is proposal-only in v0.1
+
+**Status:** Accepted
+
+MVP analyses folders and proposes organisation. It does not
+automatically move files. Any later apply flow requires complete review
+and explicit approval.
+
+## ADR-023 --- Direct distribution
+
+**Status:** Accepted
+
+Distribute through GitHub Releases, not the Mac App Store. Provide
+signed/notarised DMG and standalone CLI archive.
+
+## ADR-024 --- Package boundaries should be pragmatic
+
+**Status:** Accepted
+
+Use Swift Package Manager and shared modules, but do not create a
+separate package for every conceptual folder prematurely. Extract
+boundaries where dependency direction, reuse or testing justifies them.
+
+## ADR-025 --- M0 module boundaries and SwiftPM/Xcode integration
+
+**Status:** Accepted
+
+Start M0 with a single root `Package.swift` (Swift 6 language mode,
+`.macOS(.v26)` validated against the macOS SDK per ADR-005) exposing
+three shared library targets under `Packages/` (`SutraCore`,
+`SutraConfiguration`, `SutraIPC`), plus `sutra` (`Sources/sutra/`) and
+`SutraBackground` (`Sources/SutraBackground/`). `Sutra.xcodeproj` hosts
+the macOS application target (`Apps/Sutra/`), embeds `SutraBackground`,
+includes the `sutra` CLI and `SutraAppTests` targets, and links the local
+Swift package modules. Automated tests enforce that shared packages,
+`SutraBackground`, and `sutra` never import `AppKit` or `SwiftUI`.
+Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
+`SutraExtraction`, `SutraVision`, `SutraSearch`, `SutraSimilarity`,
+`SutraIntelligence`, `SutraFileOperations`, `SutraAuthentication`,
+`SutraProcessing`) will be extracted incrementally in M1--M6 per ADR-024.
+
+## ADR-026 --- M0 formatting, privacy-safe logging, and provisional identifiers
+
+**Status:** Accepted
+
+-   Adopt Xcode toolchain `swift-format` (`.swift-format`) for
+    formatting and lint checks in CI without third-party linter
+    dependencies.
+-   Standardise on `SutraLogger` (`os.Logger`) with default `.private`
+    redaction so extracted document contents and unredacted sensitive
+    file paths are never logged by default, and `SutraError` /
+    `SutraExitCode` (`0`--`5`) for deterministic error mapping.
+-   Use provisional identifiers (`dev.sutra.Sutra`,
+    `dev.sutra.Sutra.Background`, `dev.sutra.cli`) subject to ADR-001
+    legal/domain clearance and M7 Developer ID signing setup.

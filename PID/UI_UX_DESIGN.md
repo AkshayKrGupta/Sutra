@@ -1,0 +1,224 @@
+# Sutra --- UI/UX and Design Direction
+
+## 1. Design objective
+
+Sutra should feel like a carefully made native macOS utility: the
+immediacy of Spotlight, the keyboard efficiency of Alfred/Raycast, the
+familiarity of Finder and the focused document experience of Preview.
+
+Avoid a generic AI dashboard aesthetic. The application should feel
+useful and trustworthy before the user discovers its advanced
+intelligence features.
+
+## 2. Design principles
+
+-   Native macOS conventions first.
+-   Clean hierarchy and restrained visual decoration.
+-   One clear primary action per screen.
+-   Keyboard-first, mouse-friendly.
+-   Beginner-friendly language and defaults.
+-   Progressive disclosure for advanced features.
+-   Clear progress, status and failure feedback.
+-   Safe operations with explicit review.
+-   Accessible and comfortable in light and dark modes.
+-   Moderate, subtle animation; respect Reduce Motion.
+
+## 3. Native visual language
+
+Use: - SwiftUI and AppKit native controls where appropriate; - SF
+Symbols; - system fonts (SF Pro); - SF Mono only for paths, technical
+identifiers and code-like values; - semantic system colours and
+materials; - standard toolbar, sidebar, context menu, sheet, alert and
+popover patterns.
+
+Do not hard-code a bespoke palette that fights macOS appearance. Support
+light and dark modes using semantic colours. Keep accent usage
+restrained and let the user's macOS accent colour work naturally where
+suitable.
+
+Avoid: - excessive gradients; - large decorative hero cards; - too many
+badges; - unnecessary charts; - persistent AI-generated summaries on
+every row; - web-style navigation and controls that feel foreign on Mac.
+
+## 4. Primary search overlay
+
+The floating search panel is Sutra's signature interaction.
+
+Implementation direction: - AppKit `NSPanel` with SwiftUI content. -
+Centre on the active display. - Focus search input immediately. -
+Configurable global keyboard shortcut; no final default shortcut has
+been selected. - Keyboard navigation and visible selection. - Escape
+dismisses. - Outside click dismisses. - Enter opens selected item. -
+Space opens Quick Look. - `⌘↵` reveals in Finder. - `⌘C` copies path. -
+`⌘K` opens action palette. - Provide a route to expand results into the
+main Search window.
+
+Search hint: \> Search by name, file type or anything written inside
+your documents.
+
+Optional secondary hint: \> Try `type:pdf invoice` or search for a
+phrase.
+
+The overlay should be compact and focused. Results should prioritise
+filename, location, type and useful matching context. Avoid overwhelming
+users with too many metadata fields.
+
+## 5. Search modes
+
+-   Normal typing: file search.
+-   `>` prefix: command mode.
+-   `?` prefix: reserved for future Ask My Files.
+
+Show concise examples in an empty state or contextual hint. Do not force
+users to learn operators before they can search.
+
+## 6. Main window and navigation
+
+Use a standard macOS window with a Finder-inspired sidebar.
+
+Navigation: - Overview - Search - Organizer - Duplicates - Ask My Files
+(deferred) - Collections (deferred) - Locations - Activity - Settings
+
+Use native toolbar controls and standard window behaviour. The main
+window is for deeper management and review, while the overlay is for
+quick retrieval.
+
+## 7. Screen guidance
+
+### Overview
+
+Show a calm summary: - indexed locations; - number of indexed files; -
+indexing/background status; - recent activity; - useful entry points to
+Search, Duplicates and Organizer.
+
+Avoid vanity metrics and large dashboard cards.
+
+### Locations
+
+-   List user-selected roots.
+-   Show permission/access status and last indexed time.
+-   Add/remove locations explicitly.
+-   Explain that removing a location removes it from indexing; make the
+    index-data deletion choice clear.
+-   No default full-disk root.
+
+### Activity
+
+-   Show current and recent scan/processing work.
+-   Use plain-language status and progress.
+-   Explain skipped or failed files.
+-   Provide pause/resume/retry where appropriate.
+-   Do not expose internal queue terminology to beginners.
+
+### Duplicates
+
+-   Separate exact duplicates from near-duplicates and visually similar
+    images.
+-   Show previews, paths, sizes and relevant comparison context.
+-   Make selection and operation scope explicit.
+-   Never preselect visually similar files for deletion.
+-   Move to Trash, never silently permanently delete.
+
+### Organizer
+
+-   Begin with folder analysis.
+-   Show type distribution, large files and duplicate overview.
+-   Present suggested categories and proposed moves as a reviewable
+    plan.
+-   No autonomous move action.
+-   Clearly distinguish a suggestion from an applied change.
+
+### Settings
+
+Organise settings into approachable groups: - General - Search
+shortcut - Locations and indexing - Background activity - On-device AI -
+Privacy and security - App lock - Advanced
+
+Keep advanced controls collapsed or in a clearly marked advanced
+section.
+
+## 8. Onboarding
+
+Short, skippable, contextual: 1. Welcome/privacy. 2. Choose folders. 3.
+Start metadata indexing and deterministic search. 4. Optional on-device
+AI status and setup guidance. 5. Optional login helper. 6. Optional app
+lock. 7. Finish and demonstrate shortcut/search.
+
+Do not make AFM, helper setup or app lock mandatory.
+
+### AFM onboarding copy and states
+
+Use `SystemLanguageModel.default.availability` at runtime.
+
+-   Available: explain that on-device AI features can be enabled.
+-   Apple Intelligence not enabled: explain how to enable it in System
+    Settings → Apple Intelligence & Siri. The app must not enable it or
+    accept system agreements.
+-   Model not ready: say the model is preparing/downloading and retry
+    later.
+-   Device not eligible: explain that AI features are unavailable on
+    this Mac; normal search and indexing still work.
+-   Other states: show a neutral explanation and keep deterministic
+    features enabled.
+
+Do not imply that a particular system agreement was not accepted unless
+macOS explicitly exposes that information.
+
+## 9. App lock experience
+
+-   Optional setting, off by default unless product testing suggests
+    otherwise.
+-   Use macOS system authentication UI.
+-   No custom password field.
+-   Locked view should be minimal and explain how to unlock.
+-   Support manual Lock Now and configured auto-lock triggers.
+-   Authenticate before exposing overlay results when locked.
+-   Explain that background indexing may continue.
+-   Explain the limitation: this is GUI privacy protection, not database
+    encryption or CLI protection.
+
+## 10. Plain-language vocabulary
+
+Prefer: - "Preparing your files for search" instead of "Indexing" in
+beginner-facing contexts. - "Background activity" instead of "Processing
+queue". - "Reading text inside images" instead of "OCR". - "On-device
+AI" instead of "AI availability". - "Image similarity" instead of
+"Perceptual hash" or "Feature print". - "Folder location" instead of
+"Filesystem root". - "Suggested organisation" instead of "AI-generated
+move plan".
+
+Technical terms may appear in advanced settings, diagnostics and
+developer documentation.
+
+## 11. Accessibility and interaction quality
+
+-   Full keyboard navigation.
+-   Visible focus indicators.
+-   VoiceOver labels and meaningful accessibility grouping.
+-   Sufficient contrast in light and dark modes.
+-   Dynamic Type where appropriate.
+-   Respect Reduce Motion.
+-   Do not use colour alone to communicate status.
+-   Ensure menus and controls have accessible names.
+-   Support predictable focus restoration when the overlay opens/closes.
+-   Make destructive/review actions explicit and understandable.
+
+## 12. Motion and feedback
+
+Use moderate, subtle transitions: - overlay appearance/disappearance; -
+result updates; - progress changes; - sheet transitions; - selection
+feedback.
+
+Avoid animations that delay search or make a utility feel sluggish.
+Respect Reduce Motion and keep motion nonessential.
+
+## 13. Brand expression
+
+-   Product name: Sutra.
+-   Tagline: Connect the dots in your files.
+-   Category descriptor: Local File Intelligence for macOS.
+
+Brand should be calm, intelligent, precise and trustworthy. Avoid
+stereotypical or ornamental Indian visual motifs. The Indian inspiration
+is in the name and its metaphor, not a requirement for decorative
+cultural styling.

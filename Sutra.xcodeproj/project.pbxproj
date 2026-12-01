@@ -1,0 +1,688 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA0000010000000000000001 /* SutraApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000001 /* SutraApp.swift */; };
+		AA0000010000000000000002 /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000002 /* MainWindowView.swift */; };
+		AA0000010000000000000003 /* SearchOverlayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000003 /* SearchOverlayController.swift */; };
+		AA0000010000000000000004 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000001 /* SutraCore */; };
+		AA0000010000000000000005 /* SutraConfiguration in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000002 /* SutraConfiguration */; };
+		AA0000010000000000000006 /* SutraIPC in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000003 /* SutraIPC */; };
+		AA0000010000000000000007 /* SutraBackground in Embed Helpers */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000002 /* SutraBackground */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
+		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
+		AA0000020000000000000003 /* SutraConfiguration in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000002 /* SutraConfiguration */; };
+		AA0000020000000000000004 /* SutraIPC in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000003 /* SutraIPC */; };
+		AA0000030000000000000001 /* SutraCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000005 /* SutraCLI.swift */; };
+		AA0000030000000000000002 /* SutraCommandRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000006 /* SutraCommandRunner.swift */; };
+		AA0000030000000000000003 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000001 /* SutraCore */; };
+		AA0000030000000000000004 /* SutraConfiguration in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000002 /* SutraConfiguration */; };
+		AA0000030000000000000005 /* SutraIPC in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000003 /* SutraIPC */; };
+		AA0000040000000000000001 /* SutraAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000007 /* SutraAppTests.swift */; };
+		AA0000040000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000001 /* SutraCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		CC0000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EE0000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = TT0000020000000000000001 /* SutraBackground */;
+			remoteInfo = SutraBackground;
+		};
+		CC0000010000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EE0000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = TT0000010000000000000001 /* Sutra */;
+			remoteInfo = Sutra;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		CF0000010000000000000001 /* Embed Helpers */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				AA0000010000000000000007 /* SutraBackground in Embed Helpers */,
+			);
+			name = "Embed Helpers";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		BB0000010000000000000001 /* SutraApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraApp.swift; sourceTree = "<group>"; };
+		BB0000010000000000000002 /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000003 /* SearchOverlayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchOverlayController.swift; sourceTree = "<group>"; };
+		BB0000010000000000000004 /* SutraBackgroundMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraBackgroundMain.swift; sourceTree = "<group>"; };
+		BB0000010000000000000005 /* SutraCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraCLI.swift; sourceTree = "<group>"; };
+		BB0000010000000000000006 /* SutraCommandRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraCommandRunner.swift; sourceTree = "<group>"; };
+		BB0000010000000000000007 /* SutraAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraAppTests.swift; sourceTree = "<group>"; };
+		BB0000010000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000020000000000000004 /* SutraAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SutraAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		FF0000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000010000000000000004 /* SutraCore in Frameworks */,
+				AA0000010000000000000005 /* SutraConfiguration in Frameworks */,
+				AA0000010000000000000006 /* SutraIPC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FF0000020000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000020000000000000002 /* SutraCore in Frameworks */,
+				AA0000020000000000000003 /* SutraConfiguration in Frameworks */,
+				AA0000020000000000000004 /* SutraIPC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FF0000030000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000030000000000000003 /* SutraCore in Frameworks */,
+				AA0000030000000000000004 /* SutraConfiguration in Frameworks */,
+				AA0000030000000000000005 /* SutraIPC in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FF0000040000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000040000000000000002 /* SutraCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		GG0000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				GG0000010000000000000001 /* Apps */,
+				GG0000020000000000000001 /* Sources */,
+				GG0000030000000000000001 /* Tests */,
+				GG0000040000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000001 /* Apps */ = {
+			isa = PBXGroup;
+			children = (
+				GG0000010000000000000002 /* Sutra */,
+			);
+			path = Apps;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000002 /* Sutra */ = {
+			isa = PBXGroup;
+			children = (
+				GG0000010000000000000003 /* App */,
+				GG0000010000000000000004 /* MainWindow */,
+				GG0000010000000000000005 /* SearchOverlay */,
+				GG0000010000000000000006 /* Resources */,
+			);
+			path = Sutra;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000003 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000001 /* SutraApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000004 /* MainWindow */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000002 /* MainWindowView.swift */,
+			);
+			path = MainWindow;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000005 /* SearchOverlay */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000003 /* SearchOverlayController.swift */,
+			);
+			path = SearchOverlay;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000006 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000008 /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		GG0000020000000000000001 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				GG0000020000000000000002 /* SutraBackground */,
+				GG0000020000000000000003 /* sutra */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		GG0000020000000000000002 /* SutraBackground */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000004 /* SutraBackgroundMain.swift */,
+			);
+			path = SutraBackground;
+			sourceTree = "<group>";
+		};
+		GG0000020000000000000003 /* sutra */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000005 /* SutraCLI.swift */,
+				BB0000010000000000000006 /* SutraCommandRunner.swift */,
+			);
+			path = sutra;
+			sourceTree = "<group>";
+		};
+		GG0000030000000000000001 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				GG0000030000000000000002 /* SutraAppTests */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		GG0000030000000000000002 /* SutraAppTests */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000007 /* SutraAppTests.swift */,
+			);
+			path = SutraAppTests;
+			sourceTree = "<group>";
+		};
+		GG0000040000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000020000000000000001 /* Sutra.app */,
+				BB0000020000000000000002 /* SutraBackground */,
+				BB0000020000000000000003 /* sutra */,
+				BB0000020000000000000004 /* SutraAppTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		TT0000010000000000000001 /* Sutra */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = LL0000010000000000000001 /* Build configuration list for PBXNativeTarget "Sutra" */;
+			buildPhases = (
+				SS0000010000000000000001 /* Sources */,
+				FF0000010000000000000001 /* Frameworks */,
+				RR0000010000000000000001 /* Resources */,
+				CF0000010000000000000001 /* Embed Helpers */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DD0000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = Sutra;
+			packageProductDependencies = (
+				PP0000010000000000000001 /* SutraCore */,
+				PP0000010000000000000002 /* SutraConfiguration */,
+				PP0000010000000000000003 /* SutraIPC */,
+			);
+			productName = Sutra;
+			productReference = BB0000020000000000000001 /* Sutra.app */;
+			productType = "com.apple.product-type.application";
+		};
+		TT0000020000000000000001 /* SutraBackground */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = LL0000020000000000000001 /* Build configuration list for PBXNativeTarget "SutraBackground" */;
+			buildPhases = (
+				SS0000020000000000000001 /* Sources */,
+				FF0000020000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SutraBackground;
+			packageProductDependencies = (
+				PP0000020000000000000001 /* SutraCore */,
+				PP0000020000000000000002 /* SutraConfiguration */,
+				PP0000020000000000000003 /* SutraIPC */,
+			);
+			productName = SutraBackground;
+			productReference = BB0000020000000000000002 /* SutraBackground */;
+			productType = "com.apple.product-type.tool";
+		};
+		TT0000030000000000000001 /* SutraCLI */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = LL0000030000000000000001 /* Build configuration list for PBXNativeTarget "SutraCLI" */;
+			buildPhases = (
+				SS0000030000000000000001 /* Sources */,
+				FF0000030000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SutraCLI;
+			packageProductDependencies = (
+				PP0000030000000000000001 /* SutraCore */,
+				PP0000030000000000000002 /* SutraConfiguration */,
+				PP0000030000000000000003 /* SutraIPC */,
+			);
+			productName = sutra;
+			productReference = BB0000020000000000000003 /* sutra */;
+			productType = "com.apple.product-type.tool";
+		};
+		TT0000040000000000000001 /* SutraAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = LL0000040000000000000001 /* Build configuration list for PBXNativeTarget "SutraAppTests" */;
+			buildPhases = (
+				SS0000040000000000000001 /* Sources */,
+				FF0000040000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DD0000040000000000000001 /* PBXTargetDependency */,
+			);
+			name = SutraAppTests;
+			packageProductDependencies = (
+				PP0000040000000000000001 /* SutraCore */,
+			);
+			productName = SutraAppTests;
+			productReference = BB0000020000000000000004 /* SutraAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		EE0000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					TT0000010000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					TT0000020000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					TT0000030000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					TT0000040000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = TT0000010000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = LL0000000000000000000001 /* Build configuration list for PBXProject "Sutra" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = GG0000000000000000000001;
+			packageReferences = (
+				PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = GG0000040000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				TT0000010000000000000001 /* Sutra */,
+				TT0000020000000000000001 /* SutraBackground */,
+				TT0000030000000000000001 /* SutraCLI */,
+				TT0000040000000000000001 /* SutraAppTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		RR0000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		SS0000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000010000000000000001 /* SutraApp.swift in Sources */,
+				AA0000010000000000000002 /* MainWindowView.swift in Sources */,
+				AA0000010000000000000003 /* SearchOverlayController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		SS0000020000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		SS0000030000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000030000000000000001 /* SutraCLI.swift in Sources */,
+				AA0000030000000000000002 /* SutraCommandRunner.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		SS0000040000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000040000000000000001 /* SutraAppTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DD0000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = TT0000020000000000000001 /* SutraBackground */;
+			targetProxy = CC0000010000000000000001 /* PBXContainerItemProxy */;
+		};
+		DD0000040000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = TT0000010000000000000001 /* Sutra */;
+			targetProxy = CC0000010000000000000002 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		BC0000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "-";
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		BC0000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "-";
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		BC0000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Apps/Sutra/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.Sutra;
+				PRODUCT_MODULE_NAME = Sutra;
+				PRODUCT_NAME = Sutra;
+			};
+			name = Debug;
+		};
+		BC0000010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Apps/Sutra/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.Sutra;
+				PRODUCT_MODULE_NAME = Sutra;
+				PRODUCT_NAME = Sutra;
+			};
+			name = Release;
+		};
+		BC0000020000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.Sutra.Background;
+				PRODUCT_MODULE_NAME = SutraBackground;
+				PRODUCT_NAME = SutraBackground;
+			};
+			name = Debug;
+		};
+		BC0000020000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.Sutra.Background;
+				PRODUCT_MODULE_NAME = SutraBackground;
+				PRODUCT_NAME = SutraBackground;
+			};
+			name = Release;
+		};
+		BC0000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.cli;
+				PRODUCT_MODULE_NAME = SutraCLI;
+				PRODUCT_NAME = sutra;
+			};
+			name = Debug;
+		};
+		BC0000030000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.cli;
+				PRODUCT_MODULE_NAME = SutraCLI;
+				PRODUCT_NAME = sutra;
+			};
+			name = Release;
+		};
+		BC0000040000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.SutraAppTests;
+				PRODUCT_MODULE_NAME = SutraAppTests;
+				PRODUCT_NAME = SutraAppTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sutra.app/Contents/MacOS/Sutra";
+			};
+			name = Debug;
+		};
+		BC0000040000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.sutra.SutraAppTests;
+				PRODUCT_MODULE_NAME = SutraAppTests;
+				PRODUCT_NAME = SutraAppTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Sutra.app/Contents/MacOS/Sutra";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		LL0000000000000000000001 /* Build configuration list for PBXProject "Sutra" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC0000000000000000000001 /* Debug */,
+				BC0000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		LL0000010000000000000001 /* Build configuration list for PBXNativeTarget "Sutra" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC0000010000000000000001 /* Debug */,
+				BC0000010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		LL0000020000000000000001 /* Build configuration list for PBXNativeTarget "SutraBackground" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC0000020000000000000001 /* Debug */,
+				BC0000020000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		LL0000030000000000000001 /* Build configuration list for PBXNativeTarget "sutra" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC0000030000000000000001 /* Debug */,
+				BC0000030000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		LL0000040000000000000001 /* Build configuration list for PBXNativeTarget "SutraAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC0000040000000000000001 /* Debug */,
+				BC0000040000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		PP0000010000000000000001 /* SutraCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraCore;
+		};
+		PP0000010000000000000002 /* SutraConfiguration */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraConfiguration;
+		};
+		PP0000010000000000000003 /* SutraIPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraIPC;
+		};
+		PP0000020000000000000001 /* SutraCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraCore;
+		};
+		PP0000020000000000000002 /* SutraConfiguration */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraConfiguration;
+		};
+		PP0000020000000000000003 /* SutraIPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraIPC;
+		};
+		PP0000030000000000000001 /* SutraCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraCore;
+		};
+		PP0000030000000000000002 /* SutraConfiguration */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraConfiguration;
+		};
+		PP0000030000000000000003 /* SutraIPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraIPC;
+		};
+		PP0000040000000000000001 /* SutraCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+	};
+	rootObject = EE0000010000000000000001 /* Project object */;
+}

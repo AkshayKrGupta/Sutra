@@ -1,0 +1,68 @@
+import Foundation
+import SutraCore
+
+/// Versioned IPC contract identifier shared across GUI, helper, and CLI.
+public enum IPCContractVersion: Sendable {
+    public static let current = 1
+}
+
+/// Explicit background helper registration and runtime state (`PID/ARCHITECTURE.md`).
+public enum HelperRegistrationState: String, Sendable, Codable, Equatable {
+    case enabled
+    case registered
+    case approved
+    case running
+    case unavailable
+    case error
+}
+
+/// Versioned runtime status snapshot shared across XPC and CLI JSON output.
+public struct RuntimeStatusSnapshot: Sendable, Codable, Equatable {
+    public let schemaVersion: Int
+    public let buildInfo: SutraBuildInfo
+    public let helperState: HelperRegistrationState
+    public let databasePath: String
+    public let isIndexingPaused: Bool
+    public let scanRootCount: Int
+    public let indexedFileCount: Int
+
+    public init(
+        schemaVersion: Int = IPCContractVersion.current,
+        buildInfo: SutraBuildInfo = .current,
+        helperState: HelperRegistrationState,
+        databasePath: String,
+        isIndexingPaused: Bool = false,
+        scanRootCount: Int = 0,
+        indexedFileCount: Int = 0
+    ) {
+        self.schemaVersion = schemaVersion
+        self.buildInfo = buildInfo
+        self.helperState = helperState
+        self.databasePath = databasePath
+        self.isIndexingPaused = isIndexingPaused
+        self.scanRootCount = scanRootCount
+        self.indexedFileCount = indexedFileCount
+    }
+}
+
+/// Typed, validated IPC requests.
+///
+/// Arbitrary SQL, arbitrary shell commands, and arbitrary filesystem mutations
+/// are strictly prohibited across IPC (`PID/ADRs.md`, `PID/ARCHITECTURE.md`).
+public enum IPCRequest: Sendable, Codable, Equatable {
+    case getStatus
+    case listScanRoots
+    case addScanRoot(path: String)
+    case removeScanRoot(rootID: UUID)
+    case startScan(rootID: UUID?)
+    case pauseProcessing
+    case resumeProcessing
+    case readActivity(limit: Int)
+}
+
+/// Typed IPC response envelope.
+public enum IPCResponse: Sendable, Codable, Equatable {
+    case status(RuntimeStatusSnapshot)
+    case acknowledged(contractVersion: Int)
+    case failure(code: SutraErrorCode, message: String)
+}

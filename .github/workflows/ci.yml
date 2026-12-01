@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  swift-package-and-lint:
+    name: Format, SwiftPM Build & Tests (arm64)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check toolchain
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Lint and check formatting
+        run: |
+          xcrun swift-format lint --strict --recursive Packages Sources Apps Tests
+
+      - name: Build Swift package targets
+        run: swift build
+
+      - name: Run Swift package unit and boundary tests
+        run: swift test
+
+      - name: Smoke-check CLI commands
+        run: |
+          swift run sutra --version
+          swift run sutra status --json
+          swift run sutra doctor --json
+
+  xcode-app-build-and-test:
+    name: Xcode App, Helper & CLI Build (arm64)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Xcode project metadata
+        run: plutil -lint Sutra.xcodeproj/project.pbxproj
+
+      - name: Build and test Sutra macOS app
+        run: |
+          xcodebuild \
+            -project Sutra.xcodeproj \
+            -scheme Sutra \
+            -destination 'platform=macOS,arch=arm64' \
+            CODE_SIGNING_ALLOWED=NO \
+            build test
