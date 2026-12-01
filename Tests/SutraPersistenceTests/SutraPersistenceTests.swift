@@ -163,4 +163,124 @@ struct SutraPersistenceTests {
         }
         #expect(counts == (0, 0, 0))
     }
+
+    @Test("File content, page provenance, and job retry/failure lifecycle persist cleanly")
+    func fileContentAndJobRetryLifecycle() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/m2", displayName: "m2")
+        let file = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "100:1"),
+            path: "/tmp/m2/report.pdf",
+            filename: "report.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 100,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+        let job = ProcessingJob(
+            fileID: file.id,
+            jobType: .textExtraction,
+            priority: 2,
+            maxAttempts: 2,
+            fileRevisionToken: "100:1"
+        )
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            try IndexedFileRepository.upsert(file, metadata: nil, on: conn)
+            try ProcessingJobRepository.enqueueOrRefresh(job, on: conn)
+        }
+
+        // First attempt fails -> retryScheduled
+        let firstOutcome = try await db.write { conn in
+            let claimable = try ProcessingJobRepository.fetchClaimableJobs(limit: 10, on: conn)
+            #expect(claimable.count == 1)
+            try ProcessingJobRepository.markRunning(jobID: job.id, on: conn)
+            return try ProcessingJobRepository.markRetryOrFailed(
+                jobID: job.id,
+                errorCode: SutraErrorCode.extractionFailed.rawValue,
+                errorDetail: "Transient error",
+                retryDelaySeconds: 0,
+                on: conn
+            )
+        }
+        #expect(firstOutcome == .retryScheduled)
+
+        // Second attempt fails -> permanent failed
+        let secondOutcome = try await db.write { conn in
+            let claimable = try ProcessingJobRepository.fetchClaimableJobs(
+                limit: 10,
+                now: Date().addingTimeInterval(1),
+                on: conn
+            )
+            #expect(claimable.count == 1)
+            try ProcessingJobRepository.markRunning(jobID: job.id, on: conn)
+            return try ProcessingJobRepository.markRetryOrFailed(
+                jobID: job.id,
+                errorCode: SutraErrorCode.extractionFailed.rawValue,
+                errorDetail: "Permanent error",
+                retryDelaySeconds: 0,
+                on: conn
+            )
+        }
+        #expect(secondOutcome == .failed)
+
+        // Reset failed jobs -> back to queued and complete with file_content/file_pages
+        let resetCount = try await db.write { conn in
+            try ProcessingJobRepository.resetFailedJobs(on: conn)
+        }
+        #expect(resetCount == 1)
+
+        let content = FileContentRecord(
+            fileID: file.id,
+            extractorID: "pdfkit",
+            extractorVersion: "1.0",
+            status: .extracted,
+            fullText: "Page one text\nPage two OCR",
+            pageCount: 2,
+            characterCount: 26,
+            warnings: ["Page 2 required OCR"],
+            fileRevisionToken: "100:1"
+        )
+        let pages = [
+            FilePageRecord(
+                fileID: file.id,
+                pageNumber: 1,
+                label: "Page 1",
+                sourceKind: .pdfText,
+                text: "Page one text"
+            ),
+            FilePageRecord(
+                fileID: file.id,
+                pageNumber: 2,
+                label: "Page 2",
+                sourceKind: .ocrPDFPage,
+                text: "Page two OCR",
+                recognitionLevel: "accurate",
+                detectedLanguage: "en"
+            ),
+        ]
+
+        try await db.write { conn in
+            try FileContentRepository.upsert(content, pages: pages, on: conn)
+            try ProcessingJobRepository.markCompleted(jobID: job.id, on: conn)
+        }
+
+        let persistedContent = try await db.read { conn in
+            try FileContentRepository.find(fileID: file.id, on: conn)
+        }
+        let persistedPages = try await db.read { conn in
+            try FileContentRepository.listPages(fileID: file.id, on: conn)
+        }
+        #expect(persistedContent?.pageCount == 2)
+        #expect(persistedContent?.warnings == ["Page 2 required OCR"])
+        #expect(persistedPages.count == 2)
+        #expect(persistedPages.last?.sourceKind == .ocrPDFPage)
+        #expect(persistedPages.last?.detectedLanguage == "en")
+    }
 }

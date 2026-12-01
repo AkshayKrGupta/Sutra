@@ -16,7 +16,7 @@ public struct SQLiteMigration: Sendable {
 
 /// Manages ordered, transactional SQLite schema migrations (`PID/TECHNICAL_DESIGN.md` section 7).
 public enum SchemaMigrations {
-    public static let latestVersion = 1
+    public static let latestVersion = 2
 
     public static let all: [SQLiteMigration] = [
         SQLiteMigration(
@@ -119,7 +119,40 @@ public enum SchemaMigrations {
                     updated_at REAL NOT NULL
                 );
                 """
-        )
+        ),
+        SQLiteMigration(
+            version: 2,
+            name: "m2_extraction_and_ocr",
+            sql: """
+                CREATE TABLE IF NOT EXISTS file_content (
+                    file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+                    extractor_id TEXT NOT NULL,
+                    extractor_version TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    full_text TEXT NOT NULL,
+                    page_count INTEGER NOT NULL DEFAULT 0,
+                    character_count INTEGER NOT NULL DEFAULT 0,
+                    warnings_json TEXT,
+                    file_revision_token TEXT NOT NULL,
+                    extracted_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS file_pages (
+                    id TEXT PRIMARY KEY,
+                    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                    page_number INTEGER NOT NULL,
+                    label TEXT,
+                    source_kind TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    recognition_level TEXT,
+                    detected_language TEXT,
+                    UNIQUE(file_id, page_number, source_kind)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_file_pages_file_page
+                    ON file_pages(file_id, page_number ASC);
+                """
+        ),
     ]
 
     public static func migrateIfNeeded(

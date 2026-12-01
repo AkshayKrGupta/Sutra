@@ -8,6 +8,9 @@ public enum SutraLogCategory: String, Sendable {
     case cli
     case persistence
     case fileSystem
+    case extraction
+    case vision
+    case processing
     case ipc
     case security
 }

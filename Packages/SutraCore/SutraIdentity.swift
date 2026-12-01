@@ -18,5 +18,5 @@ public enum SutraIdentity: Sendable {
     public static let xpcMachServiceName = "dev.sutra.Sutra.Background.xpc"
 
     public static let version = "0.1.0-dev"
-    public static let milestone = "M1"
+    public static let milestone = "M2"
 }

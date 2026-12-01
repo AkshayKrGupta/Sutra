@@ -341,6 +341,44 @@ public enum IndexedFileRepository {
         return summaries
     }
 
+    public static func find(
+        byID id: UUID,
+        on conn: SQLiteConnection
+    ) throws -> IndexedFile? {
+        let stmt = try conn.prepare(
+            """
+            SELECT id, root_id, volume_id, resource_id, path, filename, file_extension,
+                   uti, size_bytes, created_at, modified_at, revision_token, status,
+                   last_seen_session_id, indexed_at, updated_at
+            FROM files
+            WHERE id = ?;
+            """
+        )
+        try stmt.bind(id.uuidString, at: 1)
+        guard try stmt.step() else { return nil }
+        return decodeFile(from: stmt)
+    }
+
+    public static func find(
+        byPath path: String,
+        on conn: SQLiteConnection
+    ) throws -> IndexedFile? {
+        let stmt = try conn.prepare(
+            """
+            SELECT id, root_id, volume_id, resource_id, path, filename, file_extension,
+                   uti, size_bytes, created_at, modified_at, revision_token, status,
+                   last_seen_session_id, indexed_at, updated_at
+            FROM files
+            WHERE path = ?
+            ORDER BY updated_at DESC
+            LIMIT 1;
+            """
+        )
+        try stmt.bind(path, at: 1)
+        guard try stmt.step() else { return nil }
+        return decodeFile(from: stmt)
+    }
+
     public static func count(
         rootID: UUID? = nil,
         status: FileStatus? = .active,
@@ -613,5 +651,395 @@ public enum ProcessingJobRepository {
         try stmt.bind(updatedAt, at: 2)
         try stmt.step()
         return count
+    }
+
+    public static func fetchClaimableJobs(
+        limit: Int = 32,
+        now: Date = Date(),
+        on conn: SQLiteConnection
+    ) throws -> [ProcessingJob] {
+        let stmt = try conn.prepare(
+            """
+            SELECT id, file_id, job_type, priority, status, attempt_count, max_attempts,
+                   next_retry_at, last_error_code, last_error_detail, file_revision_token,
+                   created_at, updated_at
+            FROM processing_jobs
+            WHERE status = 'queued'
+               OR (status = 'retryScheduled' AND (next_retry_at IS NULL OR next_retry_at <= ?))
+            ORDER BY priority ASC, created_at ASC
+            LIMIT ?;
+            """
+        )
+        try stmt.bind(now, at: 1)
+        try stmt.bind(max(1, limit), at: 2)
+        var jobs: [ProcessingJob] = []
+        while try stmt.step() {
+            if let job = decodeJob(from: stmt) {
+                jobs.append(job)
+            }
+        }
+        return jobs
+    }
+
+    public static func markRunning(
+        jobID: UUID,
+        now: Date = Date(),
+        on conn: SQLiteConnection
+    ) throws {
+        let stmt = try conn.prepare(
+            """
+            UPDATE processing_jobs
+            SET status = ?, attempt_count = attempt_count + 1, updated_at = ?
+            WHERE id = ?;
+            """
+        )
+        try stmt.bind(ProcessingJobStatus.running.rawValue, at: 1)
+        try stmt.bind(now, at: 2)
+        try stmt.bind(jobID.uuidString, at: 3)
+        try stmt.step()
+    }
+
+    public static func markCompleted(
+        jobID: UUID,
+        status: ProcessingJobStatus = .completed,
+        errorDetail: String? = nil,
+        now: Date = Date(),
+        on conn: SQLiteConnection
+    ) throws {
+        let stmt = try conn.prepare(
+            """
+            UPDATE processing_jobs
+            SET status = ?, next_retry_at = NULL, last_error_code = NULL,
+                last_error_detail = ?, updated_at = ?
+            WHERE id = ?;
+            """
+        )
+        try stmt.bind(status.rawValue, at: 1)
+        try stmt.bind(errorDetail, at: 2)
+        try stmt.bind(now, at: 3)
+        try stmt.bind(jobID.uuidString, at: 4)
+        try stmt.step()
+    }
+
+    public static func markRetryOrFailed(
+        jobID: UUID,
+        errorCode: String,
+        errorDetail: String,
+        retryDelaySeconds: TimeInterval = 5,
+        now: Date = Date(),
+        on conn: SQLiteConnection
+    ) throws -> ProcessingJobStatus {
+        let fetchStmt = try conn.prepare(
+            "SELECT attempt_count, max_attempts FROM processing_jobs WHERE id = ?;"
+        )
+        try fetchStmt.bind(jobID.uuidString, at: 1)
+        guard try fetchStmt.step() else {
+            return .failed
+        }
+        let attempts = fetchStmt.columnInt(0) ?? 1
+        let maxAttempts = fetchStmt.columnInt(1) ?? 3
+        let nextStatus: ProcessingJobStatus = attempts < maxAttempts ? .retryScheduled : .failed
+        let nextRetryAt: Date? =
+            nextStatus == .retryScheduled
+            ? now.addingTimeInterval(retryDelaySeconds * Double(max(1, attempts)))
+            : nil
+
+        let updateStmt = try conn.prepare(
+            """
+            UPDATE processing_jobs
+            SET status = ?, next_retry_at = ?, last_error_code = ?,
+                last_error_detail = ?, updated_at = ?
+            WHERE id = ?;
+            """
+        )
+        try updateStmt.bind(nextStatus.rawValue, at: 1)
+        try updateStmt.bind(nextRetryAt, at: 2)
+        try updateStmt.bind(errorCode, at: 3)
+        try updateStmt.bind(errorDetail, at: 4)
+        try updateStmt.bind(now, at: 5)
+        try updateStmt.bind(jobID.uuidString, at: 6)
+        try updateStmt.step()
+        return nextStatus
+    }
+
+    public static func listJobs(
+        statuses: [ProcessingJobStatus]? = nil,
+        limit: Int = 100,
+        on conn: SQLiteConnection
+    ) throws -> [ProcessingJob] {
+        let whereClause: String
+        if let statuses, !statuses.isEmpty {
+            let placeholders = statuses.map { _ in "?" }.joined(separator: ", ")
+            whereClause = "WHERE status IN (\(placeholders))"
+        } else {
+            whereClause = ""
+        }
+        let stmt = try conn.prepare(
+            """
+            SELECT id, file_id, job_type, priority, status, attempt_count, max_attempts,
+                   next_retry_at, last_error_code, last_error_detail, file_revision_token,
+                   created_at, updated_at
+            FROM processing_jobs
+            \(whereClause)
+            ORDER BY updated_at DESC
+            LIMIT ?;
+            """
+        )
+        var index: Int32 = 1
+        if let statuses, !statuses.isEmpty {
+            for status in statuses {
+                try stmt.bind(status.rawValue, at: index)
+                index += 1
+            }
+        }
+        try stmt.bind(max(1, limit), at: index)
+
+        var jobs: [ProcessingJob] = []
+        while try stmt.step() {
+            if let job = decodeJob(from: stmt) {
+                jobs.append(job)
+            }
+        }
+        return jobs
+    }
+
+    @discardableResult
+    public static func resetFailedJobs(
+        now: Date = Date(),
+        on conn: SQLiteConnection
+    ) throws -> Int {
+        let count = try conn.scalarInt(
+            "SELECT COUNT(*) FROM processing_jobs WHERE status IN ('failed', 'retryScheduled');"
+        )
+        guard count > 0 else { return 0 }
+        let stmt = try conn.prepare(
+            """
+            UPDATE processing_jobs
+            SET status = ?, attempt_count = 0, next_retry_at = NULL,
+                last_error_code = NULL, last_error_detail = NULL, updated_at = ?
+            WHERE status IN ('failed', 'retryScheduled');
+            """
+        )
+        try stmt.bind(ProcessingJobStatus.queued.rawValue, at: 1)
+        try stmt.bind(now, at: 2)
+        try stmt.step()
+        return count
+    }
+
+    private static func decodeJob(from stmt: SQLiteStatement) -> ProcessingJob? {
+        guard
+            let idText = stmt.columnText(0),
+            let id = UUID(uuidString: idText),
+            let fileIDText = stmt.columnText(1),
+            let fileID = UUID(uuidString: fileIDText),
+            let jobTypeRaw = stmt.columnText(2),
+            let jobType = ProcessingJobType(rawValue: jobTypeRaw),
+            let priority = stmt.columnInt(3),
+            let statusRaw = stmt.columnText(4),
+            let status = ProcessingJobStatus(rawValue: statusRaw),
+            let attemptCount = stmt.columnInt(5),
+            let maxAttempts = stmt.columnInt(6),
+            let revisionToken = stmt.columnText(10),
+            let createdAt = stmt.columnDate(11),
+            let updatedAt = stmt.columnDate(12)
+        else {
+            return nil
+        }
+
+        return ProcessingJob(
+            id: id,
+            fileID: fileID,
+            jobType: jobType,
+            priority: priority,
+            status: status,
+            attemptCount: attemptCount,
+            maxAttempts: maxAttempts,
+            nextRetryAt: stmt.columnDate(7),
+            lastErrorCode: stmt.columnText(8),
+            lastErrorDetail: stmt.columnText(9),
+            fileRevisionToken: revisionToken,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+    }
+}
+
+/// Persistence operations for `file_content` and `file_pages`.
+public enum FileContentRepository {
+    public static func upsert(
+        _ content: FileContentRecord,
+        pages: [FilePageRecord],
+        on conn: SQLiteConnection
+    ) throws {
+        let warningsJSON: String?
+        if content.warnings.isEmpty {
+            warningsJSON = nil
+        } else if let data = try? JSONEncoder().encode(content.warnings) {
+            warningsJSON = String(decoding: data, as: UTF8.self)
+        } else {
+            warningsJSON = nil
+        }
+
+        let contentStmt = try conn.prepare(
+            """
+            INSERT INTO file_content (
+                file_id, extractor_id, extractor_version, status, full_text,
+                page_count, character_count, warnings_json, file_revision_token, extracted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(file_id) DO UPDATE SET
+                extractor_id = excluded.extractor_id,
+                extractor_version = excluded.extractor_version,
+                status = excluded.status,
+                full_text = excluded.full_text,
+                page_count = excluded.page_count,
+                character_count = excluded.character_count,
+                warnings_json = excluded.warnings_json,
+                file_revision_token = excluded.file_revision_token,
+                extracted_at = excluded.extracted_at;
+            """
+        )
+        try contentStmt.bind(content.fileID.uuidString, at: 1)
+        try contentStmt.bind(content.extractorID, at: 2)
+        try contentStmt.bind(content.extractorVersion, at: 3)
+        try contentStmt.bind(content.status.rawValue, at: 4)
+        try contentStmt.bind(content.fullText, at: 5)
+        try contentStmt.bind(content.pageCount, at: 6)
+        try contentStmt.bind(content.characterCount, at: 7)
+        try contentStmt.bind(warningsJSON, at: 8)
+        try contentStmt.bind(content.fileRevisionToken, at: 9)
+        try contentStmt.bind(content.extractedAt, at: 10)
+        try contentStmt.step()
+
+        let deletePagesStmt = try conn.prepare("DELETE FROM file_pages WHERE file_id = ?;")
+        try deletePagesStmt.bind(content.fileID.uuidString, at: 1)
+        try deletePagesStmt.step()
+
+        for page in pages {
+            let pageStmt = try conn.prepare(
+                """
+                INSERT INTO file_pages (
+                    id, file_id, page_number, label, source_kind, text,
+                    recognition_level, detected_language
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                """
+            )
+            try pageStmt.bind(page.id.uuidString, at: 1)
+            try pageStmt.bind(page.fileID.uuidString, at: 2)
+            try pageStmt.bind(page.pageNumber, at: 3)
+            try pageStmt.bind(page.label, at: 4)
+            try pageStmt.bind(page.sourceKind.rawValue, at: 5)
+            try pageStmt.bind(page.text, at: 6)
+            try pageStmt.bind(page.recognitionLevel, at: 7)
+            try pageStmt.bind(page.detectedLanguage, at: 8)
+            try pageStmt.step()
+        }
+    }
+
+    public static func find(
+        fileID: UUID,
+        on conn: SQLiteConnection
+    ) throws -> FileContentRecord? {
+        let stmt = try conn.prepare(
+            """
+            SELECT file_id, extractor_id, extractor_version, status, full_text,
+                   page_count, character_count, warnings_json, file_revision_token, extracted_at
+            FROM file_content
+            WHERE file_id = ?;
+            """
+        )
+        try stmt.bind(fileID.uuidString, at: 1)
+        guard try stmt.step() else { return nil }
+        guard
+            let fileIDText = stmt.columnText(0),
+            let parsedFileID = UUID(uuidString: fileIDText),
+            let extractorID = stmt.columnText(1),
+            let extractorVersion = stmt.columnText(2),
+            let statusRaw = stmt.columnText(3),
+            let status = ContentExtractionStatus(rawValue: statusRaw),
+            let fullText = stmt.columnText(4),
+            let pageCount = stmt.columnInt(5),
+            let characterCount = stmt.columnInt(6),
+            let revisionToken = stmt.columnText(8),
+            let extractedAt = stmt.columnDate(9)
+        else {
+            return nil
+        }
+
+        var warnings: [String] = []
+        if let warningsJSON = stmt.columnText(7),
+            let decoded = try? JSONDecoder().decode([String].self, from: Data(warningsJSON.utf8))
+        {
+            warnings = decoded
+        }
+
+        return FileContentRecord(
+            fileID: parsedFileID,
+            extractorID: extractorID,
+            extractorVersion: extractorVersion,
+            status: status,
+            fullText: fullText,
+            pageCount: pageCount,
+            characterCount: characterCount,
+            warnings: warnings,
+            fileRevisionToken: revisionToken,
+            extractedAt: extractedAt
+        )
+    }
+
+    public static func listPages(
+        fileID: UUID,
+        on conn: SQLiteConnection
+    ) throws -> [FilePageRecord] {
+        let stmt = try conn.prepare(
+            """
+            SELECT id, file_id, page_number, label, source_kind, text,
+                   recognition_level, detected_language
+            FROM file_pages
+            WHERE file_id = ?
+            ORDER BY page_number ASC;
+            """
+        )
+        try stmt.bind(fileID.uuidString, at: 1)
+        var pages: [FilePageRecord] = []
+        while try stmt.step() {
+            guard
+                let idText = stmt.columnText(0),
+                let id = UUID(uuidString: idText),
+                let fileIDText = stmt.columnText(1),
+                let parsedFileID = UUID(uuidString: fileIDText),
+                let pageNumber = stmt.columnInt(2),
+                let sourceKindRaw = stmt.columnText(4),
+                let sourceKind = ExtractedSourceKind(rawValue: sourceKindRaw),
+                let text = stmt.columnText(5)
+            else {
+                continue
+            }
+            pages.append(
+                FilePageRecord(
+                    id: id,
+                    fileID: parsedFileID,
+                    pageNumber: pageNumber,
+                    label: stmt.columnText(3),
+                    sourceKind: sourceKind,
+                    text: text,
+                    recognitionLevel: stmt.columnText(6),
+                    detectedLanguage: stmt.columnText(7)
+                )
+            )
+        }
+        return pages
+    }
+
+    public static func count(
+        status: ContentExtractionStatus? = nil,
+        on conn: SQLiteConnection
+    ) throws -> Int {
+        if let status {
+            let stmt = try conn.prepare("SELECT COUNT(*) FROM file_content WHERE status = ?;")
+            try stmt.bind(status.rawValue, at: 1)
+            guard try stmt.step(), let value = stmt.columnInt(0) else { return 0 }
+            return value
+        }
+        return try conn.scalarInt("SELECT COUNT(*) FROM file_content;")
     }
 }
