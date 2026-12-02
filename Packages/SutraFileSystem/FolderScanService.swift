@@ -69,6 +69,7 @@ public struct FolderScanService: Sendable {
                     userMessage: "Scan root was not found."
                 )
             }
+            try SearchIndexRepository.removeFiles(forRootID: id, on: conn)
             try ScanRootRepository.remove(id: id, on: conn)
         }
     }
@@ -198,6 +199,7 @@ public struct FolderScanService: Sendable {
         try await database.write { conn in
             for summary in plan.upserts {
                 try IndexedFileRepository.upsert(summary.file, metadata: summary.metadata, on: conn)
+                try SearchIndexRepository.syncFile(fileID: summary.file.id, on: conn)
             }
             for fileID in plan.seenFileIDs {
                 try IndexedFileRepository.markSeen(
@@ -214,6 +216,7 @@ public struct FolderScanService: Sendable {
                     updatedAt: now,
                     on: conn
                 )
+                try SearchIndexRepository.syncFile(fileID: update.fileID, on: conn)
             }
             for job in plan.jobsToEnqueue {
                 try ProcessingJobRepository.enqueueOrRefresh(job, on: conn)

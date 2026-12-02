@@ -296,11 +296,7 @@ public enum IndexedFileRepository {
         let whereClause = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
 
         let sql = """
-            SELECT f.id, f.root_id, f.volume_id, f.resource_id, f.path, f.filename,
-                   f.file_extension, f.uti, f.size_bytes, f.created_at, f.modified_at,
-                   f.revision_token, f.status, f.last_seen_session_id, f.indexed_at,
-                   f.updated_at, m.localized_kind, m.is_directory, m.is_package,
-                   m.is_hidden, m.is_symbolic_link, m.content_type_description
+            SELECT \(summarySelectColumnsSQL)
             FROM files f
             LEFT JOIN file_metadata m ON m.file_id = f.id
             \(whereClause)
@@ -321,24 +317,38 @@ public enum IndexedFileRepository {
 
         var summaries: [IndexedFileSummary] = []
         while try stmt.step() {
-            guard let file = decodeFile(from: stmt) else { continue }
-            let metadata: FileMetadataRecord? =
-                if stmt.columnIsNull(16) && stmt.columnIsNull(17) && stmt.columnIsNull(21) {
-                    nil
-                } else {
-                    FileMetadataRecord(
-                        fileID: file.id,
-                        localizedKind: stmt.columnText(16),
-                        isDirectory: stmt.columnBool(17),
-                        isPackage: stmt.columnBool(18),
-                        isHidden: stmt.columnBool(19),
-                        isSymbolicLink: stmt.columnBool(20),
-                        contentTypeDescription: stmt.columnText(21)
-                    )
-                }
-            summaries.append(IndexedFileSummary(file: file, metadata: metadata))
+            if let summary = decodeSummary(from: stmt) {
+                summaries.append(summary)
+            }
         }
         return summaries
+    }
+
+    static let summarySelectColumnsSQL = """
+        f.id, f.root_id, f.volume_id, f.resource_id, f.path, f.filename,
+        f.file_extension, f.uti, f.size_bytes, f.created_at, f.modified_at,
+        f.revision_token, f.status, f.last_seen_session_id, f.indexed_at,
+        f.updated_at, m.localized_kind, m.is_directory, m.is_package,
+        m.is_hidden, m.is_symbolic_link, m.content_type_description
+        """
+
+    static func decodeSummary(from stmt: SQLiteStatement) -> IndexedFileSummary? {
+        guard let file = decodeFile(from: stmt) else { return nil }
+        let metadata: FileMetadataRecord? =
+            if stmt.columnIsNull(16) && stmt.columnIsNull(17) && stmt.columnIsNull(21) {
+                nil
+            } else {
+                FileMetadataRecord(
+                    fileID: file.id,
+                    localizedKind: stmt.columnText(16),
+                    isDirectory: stmt.columnBool(17),
+                    isPackage: stmt.columnBool(18),
+                    isHidden: stmt.columnBool(19),
+                    isSymbolicLink: stmt.columnBool(20),
+                    contentTypeDescription: stmt.columnText(21)
+                )
+            }
+        return IndexedFileSummary(file: file, metadata: metadata)
     }
 
     public static func find(

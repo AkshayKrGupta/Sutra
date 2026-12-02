@@ -17,6 +17,8 @@ struct SutraIPCTests {
             .startScan(rootID: rootID),
             .pauseProcessing,
             .resumeProcessing,
+            .search(
+                SearchQuery(rawQuery: "type:pdf invoice", terms: ["invoice"], typeFilter: "pdf")),
             .readActivity(limit: 25),
         ]
 
@@ -33,9 +35,23 @@ struct SutraIPCTests {
             helperState: .unavailable,
             databasePath: "/tmp/sutra.sqlite"
         )
-        let response = IPCResponse.status(snapshot)
-        let encodedResponse = try encoder.encode(response)
-        let decodedResponse = try decoder.decode(IPCResponse.self, from: encodedResponse)
-        #expect(decodedResponse == response)
+        let searchQuery = SearchQuery(
+            rawQuery: "invoice type:pdf", terms: ["invoice"], typeFilter: "pdf")
+        let searchResponse = SearchResponse(
+            query: searchQuery,
+            results: [],
+            totalMatchedCount: 0,
+            durationMilliseconds: 1.5
+        )
+        let responses: [IPCResponse] = [
+            .status(snapshot),
+            .scanRoots([]),
+            .searchResults(searchResponse),
+        ]
+        for response in responses {
+            let encodedResponse = try encoder.encode(response)
+            let decodedResponse = try decoder.decode(IPCResponse.self, from: encodedResponse)
+            #expect(decodedResponse == response)
+        }
     }
 }

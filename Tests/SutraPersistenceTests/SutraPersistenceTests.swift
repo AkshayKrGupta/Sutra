@@ -283,4 +283,107 @@ struct SutraPersistenceTests {
         #expect(persistedPages.last?.sourceKind == .ocrPDFPage)
         #expect(persistedPages.last?.detectedLanguage == "en")
     }
+
+    @Test("v3 FTS5 migration and SearchIndexRepository sync, tags, search, and removal")
+    func fts5SearchIndexAndTags() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/SutraDocs", displayName: "SutraDocs")
+        let file = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "2048:1"),
+            path: "/tmp/SutraDocs/receipts/coffee.pdf",
+            filename: "coffee.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 2048,
+            createdAt: nil,
+            modifiedAt: Date(timeIntervalSince1970: 1_750_000_000)
+        )
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            try IndexedFileRepository.upsert(file, metadata: nil, on: conn)
+            try SearchIndexRepository.upsertTag(fileID: file.id, tag: "finance", on: conn)
+            try FileContentRepository.upsert(
+                FileContentRecord(
+                    fileID: file.id,
+                    extractorID: "pdfkit",
+                    extractorVersion: "1.0",
+                    status: .extracted,
+                    fullText: "Espresso Roast Receipt\nOTP 482910",
+                    pageCount: 2,
+                    characterCount: 33,
+                    fileRevisionToken: "2048:1"
+                ),
+                pages: [
+                    FilePageRecord(
+                        fileID: file.id,
+                        pageNumber: 1,
+                        label: "Page 1",
+                        sourceKind: .pdfText,
+                        text: "Espresso Roast Receipt"
+                    ),
+                    FilePageRecord(
+                        fileID: file.id,
+                        pageNumber: 2,
+                        label: "Page 2",
+                        sourceKind: .ocrPDFPage,
+                        text: "OTP 482910"
+                    ),
+                ],
+                on: conn
+            )
+            try SearchIndexRepository.syncFile(fileID: file.id, on: conn)
+        }
+
+        let (ftsAvailable, docCount, tags, ocrResponse, filenameResponse) = try await db.read {
+            conn in
+            let fts = try SearchIndexRepository.isFTS5Available(on: conn)
+            let count = try SearchIndexRepository.indexedDocumentCount(on: conn)
+            let tags = try SearchIndexRepository.listTags(fileID: file.id, on: conn)
+            let ocr = try SearchIndexRepository.search(
+                query: SearchQuery(
+                    rawQuery: "482910",
+                    terms: ["482910"],
+                    sourceScope: .ocr
+                ),
+                ftsMatchExpression: "ocr_text : \"482910\"",
+                typePredicate: nil,
+                on: conn
+            )
+            let filename = try SearchIndexRepository.search(
+                query: SearchQuery(
+                    rawQuery: "coffee",
+                    terms: ["coffee"],
+                    tagFilter: "finance",
+                    sourceScope: .filename
+                ),
+                ftsMatchExpression: "filename : \"coffee\"",
+                typePredicate: SearchFilterPredicate(extensions: ["pdf"]),
+                on: conn
+            )
+            return (fts, count, tags, ocr, filename)
+        }
+
+        #expect(ftsAvailable)
+        #expect(docCount == 1)
+        #expect(tags == ["finance"])
+        #expect(ocrResponse.totalMatchedCount == 1)
+        #expect(ocrResponse.results.first?.matchSource == .ocrText)
+        #expect(ocrResponse.results.first?.matchedPageLabel == "Page 2")
+        #expect(filenameResponse.totalMatchedCount == 1)
+        #expect(filenameResponse.results.first?.matchSource == .filename)
+
+        try await db.write { conn in
+            try SearchIndexRepository.removeFile(fileID: file.id, on: conn)
+        }
+
+        let remainingCount = try await db.read { conn in
+            try SearchIndexRepository.indexedDocumentCount(on: conn)
+        }
+        #expect(remainingCount == 0)
+    }
 }

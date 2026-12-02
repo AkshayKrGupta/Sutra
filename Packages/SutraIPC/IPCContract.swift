@@ -3,7 +3,7 @@ import SutraCore
 
 /// Versioned IPC contract identifier shared across GUI, helper, and CLI.
 public enum IPCContractVersion: Sendable {
-    public static let current = 1
+    public static let current = 2
 }
 
 /// Explicit background helper registration and runtime state (`PID/ARCHITECTURE.md`).
@@ -57,12 +57,16 @@ public enum IPCRequest: Sendable, Codable, Equatable {
     case startScan(rootID: UUID?)
     case pauseProcessing
     case resumeProcessing
+    case search(SearchQuery)
     case readActivity(limit: Int)
 }
 
 /// Typed IPC response envelope.
 public enum IPCResponse: Sendable, Codable, Equatable {
     case status(RuntimeStatusSnapshot)
+    case scanRoots([ScanRoot])
+    case searchResults(SearchResponse)
+    case activity([ScanSession])
     case acknowledged(contractVersion: Int)
     case failure(code: SutraErrorCode, message: String)
 }

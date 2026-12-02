@@ -153,6 +153,7 @@ public struct ExtractionJobWorker: Sendable {
                             pages: pageRecords,
                             on: conn
                         )
+                        try SearchIndexRepository.syncFile(fileID: currentFile.id, on: conn)
                         try ProcessingJobRepository.markCompleted(
                             jobID: job.id,
                             status: .completed,

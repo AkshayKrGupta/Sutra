@@ -16,7 +16,7 @@ public struct SQLiteMigration: Sendable {
 
 /// Manages ordered, transactional SQLite schema migrations (`PID/TECHNICAL_DESIGN.md` section 7).
 public enum SchemaMigrations {
-    public static let latestVersion = 2
+    public static let latestVersion = 3
 
     public static let all: [SQLiteMigration] = [
         SQLiteMigration(
@@ -151,6 +151,57 @@ public enum SchemaMigrations {
 
                 CREATE INDEX IF NOT EXISTS idx_file_pages_file_page
                     ON file_pages(file_id, page_number ASC);
+                """
+        ),
+        SQLiteMigration(
+            version: 3,
+            name: "m3_fts5_search",
+            sql: """
+                CREATE TABLE IF NOT EXISTS file_tags (
+                    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                    tag TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    PRIMARY KEY (file_id, tag)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_file_tags_tag
+                    ON file_tags(tag);
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS search_index_fts USING fts5(
+                    file_id UNINDEXED,
+                    filename,
+                    file_extension,
+                    path,
+                    extracted_text,
+                    ocr_text,
+                    tags_text,
+                    tokenize = 'unicode61 remove_diacritics 2'
+                );
+
+                INSERT INTO search_index_fts (
+                    file_id, filename, file_extension, path, extracted_text, ocr_text, tags_text
+                )
+                SELECT
+                    f.id,
+                    f.filename,
+                    f.file_extension,
+                    f.path,
+                    COALESCE((
+                        SELECT GROUP_CONCAT(p.text, char(10))
+                        FROM file_pages p
+                        WHERE p.file_id = f.id
+                          AND p.source_kind NOT IN ('ocrImage', 'ocrPDFPage')
+                    ), ''),
+                    COALESCE((
+                        SELECT GROUP_CONCAT(p.text, char(10))
+                        FROM file_pages p
+                        WHERE p.file_id = f.id
+                          AND p.source_kind IN ('ocrImage', 'ocrPDFPage')
+                    ), ''),
+                    ''
+                FROM files f
+                WHERE f.status = 'active';
                 """
         ),
     ]
