@@ -203,7 +203,7 @@ Sutra/
 ├── PID/                       # Project Initiation Documents, roadmap, and ADRs
 ├── Package.swift              # Swift 6 package manifest for shared modules, CLI, and helper
 ├── Sutra.xcodeproj            # Xcode project for Sutra.app, SutraBackground, SutraCLI, and SutraAppTests
-└── .github/workflows/ci.yml   # GitHub Actions build, test, and format/lint workflow
+└── .github/                   # Issue templates, CODEOWNERS, and GitHub Actions CI workflow
 ```
 
 ## Branding & Visual Identity
@@ -223,6 +223,18 @@ Sutra's visual identity reflects its Sanskrit root *sūtra* ("thread") and its p
 - **Milestones & Release Tracking:** [`PID/ROADMAP_AND_RELEASE.md`](PID/ROADMAP_AND_RELEASE.md)
 - **Engineering Boundaries:** [`Documentation/ARCHITECTURE_BOUNDARIES.md`](Documentation/ARCHITECTURE_BOUNDARIES.md)
 - **Architecture Decision Records:** [`PID/ADRs.md`](PID/ADRs.md) (governed by [`Documentation/ADR_PROCESS.md`](Documentation/ADR_PROCESS.md))
+
+## Issues & Contributing
+
+If you encounter a bug, crash, or unexpected behavior—or have a feature suggestion that fits Sutra's offline-first, local-only principles—please open an issue from the [**Issues** tab](https://github.com/AkshayKrGupta/Sutra/issues) using the [**Issue Templates**](https://github.com/AkshayKrGupta/Sutra/issues/new/choose):
+
+- **Bug Reports:** Use the **Bug Report** template and include your macOS version, Apple Silicon model, and `sutra doctor --json` output (redact any personal folder paths if needed).
+- **Feature Requests:** Use the **Feature Request** template and reference [`PID/`](PID/README.md) if relevant.
+- **Pull Requests:** Direct pushes to `main` are restricted. Create a dedicated sub-branch (or fork branch) and open a pull request targeting `main` for review.
+
+## Maintainer
+
+Created and maintained by **Akshay Kumar Gupta** — [akshaykgupta.me](https://akshaykgupta.me).
 
 ## License
 

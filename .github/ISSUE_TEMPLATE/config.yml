@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Project Blueprint & Roadmap (PID)
+    url: https://github.com/AkshayKrGupta/Sutra/tree/main/PID
+    about: Check planned milestones (M0–M7), architecture constraints, and ADRs before filing a request.

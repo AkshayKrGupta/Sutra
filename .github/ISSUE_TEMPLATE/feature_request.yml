@@ -1,0 +1,46 @@
+name: Feature Request
+description: Suggest an improvement or new capability aligned with Sutra's local-first macOS architecture.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sutra is offline-first and local-only (no cloud APIs, accounts, or telemetry). See [`PID/PRODUCT_SPEC.md`](https://github.com/AkshayKrGupta/Sutra/blob/main/PID/PRODUCT_SPEC.md) for product scope and principles.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Floating Search Overlay
+        - Main Management Window
+        - Search Query / Ranking / OCR
+        - Duplicate Finder / Organizer
+        - CLI (`sutra`)
+        - Background Indexing / Helper
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Workflow Gap
+      description: What local file workflow or pain point are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working in Sutra while staying local-first and review-first.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any workarounds or alternative designs you considered.

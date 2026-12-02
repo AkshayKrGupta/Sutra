@@ -1,0 +1,99 @@
+name: Bug Report
+description: Report a crash, indexing issue, search mismatch, or unexpected behavior in Sutra.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve Sutra. Please complete the fields below so we can reproduce the issue locally.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      description: Which part of Sutra experienced the issue?
+      options:
+        - Sutra.app (macOS GUI / Overlay)
+        - sutra CLI
+        - SutraBackground (Helper / Indexing)
+        - Build / Packaging / Setup
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version
+      description: Run `sw_vers -productVersion` or check About This Mac.
+      placeholder: "e.g. macOS 26.1 (Build 25B50)"
+    validations:
+      required: true
+
+  - type: input
+    id: apple_silicon_model
+    attributes:
+      label: Apple Silicon Model
+      description: Sutra targets Apple Silicon (`arm64`). Specify your Mac and chip.
+      placeholder: "e.g. MacBook Pro 14-inch (M3 Pro)"
+    validations:
+      required: true
+
+  - type: input
+    id: sutra_version
+    attributes:
+      label: Sutra Version or Commit SHA
+      description: App version, release tag, or `git rev-parse --short HEAD`.
+      placeholder: "e.g. 0.1.0 / commit 1568cd0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear and concise summary of the bug.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps, folder types, or CLI command that triggered the issue.
+      placeholder: |
+        1. Run `swift run sutra scan ...` or add a folder in Locations
+        2. Run `swift run sutra search "..."`
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: "`sutra doctor --json` Output"
+      description: |
+        Run `sutra doctor --json` (or `swift run sutra doctor --json`) and paste the output below.
+        Review the output and redact any personal folder names or paths if you prefer before submitting.
+      render: json
+      placeholder: |
+        {
+          "status": "ok",
+          ...
+        }
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: Additional Context or Logs
+      description: Any relevant error messages, screenshots, or file formats involved (e.g., scanned PDF, DOCX, PNG).
