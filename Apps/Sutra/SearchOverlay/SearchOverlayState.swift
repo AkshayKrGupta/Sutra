@@ -1,0 +1,286 @@
+import Foundation
+import Observation
+import SutraCore
+import SutraPersistence
+import SutraSearch
+
+/// Search modes defined in `ADR-010`.
+enum OverlaySearchMode: Equatable, Sendable {
+    case fileSearch
+    case commandMode
+    case reservedAskMode
+}
+
+/// Built-in commands surfaced when typing `>` in the floating overlay.
+struct OverlayCommandItem: Identifiable, Equatable, Sendable {
+    enum Kind: String, Sendable {
+        case openMainWindow
+        case openFullSearch
+        case openLocations
+        case openActivity
+        case openSettings
+        case scanAllLocations
+        case retryFailedJobs
+    }
+
+    let kind: Kind
+    let title: String
+    let subtitle: String
+    let symbolName: String
+    let keywords: [String]
+
+    var id: String { kind.rawValue }
+
+    static let allCommands: [OverlayCommandItem] = [
+        OverlayCommandItem(
+            kind: .openFullSearch,
+            title: "Open in Full Search",
+            subtitle: "Expand results in the main window Search view",
+            symbolName: "arrow.up.left.and.arrow.down.right",
+            keywords: ["search", "expand", "window", "results"]
+        ),
+        OverlayCommandItem(
+            kind: .scanAllLocations,
+            title: "Scan All Locations",
+            subtitle: "Discover changed files and run pending extraction",
+            symbolName: "arrow.clockwise",
+            keywords: ["scan", "refresh", "index", "folders"]
+        ),
+        OverlayCommandItem(
+            kind: .openLocations,
+            title: "Manage Locations",
+            subtitle: "Add or remove folders Sutra is allowed to read",
+            symbolName: "externaldrive",
+            keywords: ["folders", "locations", "roots"]
+        ),
+        OverlayCommandItem(
+            kind: .openActivity,
+            title: "Open Activity",
+            subtitle: "Review recent scans and extraction issues",
+            symbolName: "clock.arrow.circlepath",
+            keywords: ["activity", "jobs", "queue", "failed"]
+        ),
+        OverlayCommandItem(
+            kind: .retryFailedJobs,
+            title: "Retry Failed Extraction Jobs",
+            subtitle: "Re-run any failed document or OCR jobs",
+            symbolName: "arrow.triangle.2.circlepath",
+            keywords: ["retry", "ocr", "failed", "jobs"]
+        ),
+        OverlayCommandItem(
+            kind: .openSettings,
+            title: "Open Settings",
+            subtitle: "Configure global search shortcut and local preferences",
+            symbolName: "gearshape",
+            keywords: ["settings", "shortcut", "hotkey", "preferences"]
+        ),
+        OverlayCommandItem(
+            kind: .openMainWindow,
+            title: "Open Sutra Window",
+            subtitle: "Bring the management window to the front",
+            symbolName: "macwindow",
+            keywords: ["window", "overview", "home"]
+        ),
+    ]
+}
+
+/// Actions exposed in the `⌘K` overlay action palette for the currently selected search result.
+enum OverlayFileAction: String, CaseIterable, Identifiable, Sendable {
+    case open
+    case quickLook
+    case revealInFinder
+    case copyPath
+    case openInFullSearch
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .open: "Open File"
+        case .quickLook: "Quick Look"
+        case .revealInFinder: "Reveal in Finder"
+        case .copyPath: "Copy Path"
+        case .openInFullSearch: "Open in Full Search"
+        }
+    }
+
+    var shortcutHint: String {
+        switch self {
+        case .open: "↩"
+        case .quickLook: "⌘Y"
+        case .revealInFinder: "⌘↩"
+        case .copyPath: "⌘C"
+        case .openInFullSearch: "⇧⌘↩"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .open: "arrow.up.forward.app"
+        case .quickLook: "eye"
+        case .revealInFinder: "finder"
+        case .copyPath: "doc.on.doc"
+        case .openInFullSearch: "magnifyingglass"
+        }
+    }
+}
+
+/// Observable state machine driving the floating overlay (`ADR-009`, `ADR-010`).
+@MainActor
+@Observable
+final class SearchOverlayState {
+    var queryText: String = ""
+    var results: [SearchResult] = []
+    var totalMatchedCount: Int = 0
+    var durationMilliseconds: Double = 0
+    var selectedResultIndex: Int = 0
+    var selectedCommandIndex: Int = 0
+    var selectedActionIndex: Int = 0
+    var isActionPalettePresented: Bool = false
+    var isSearching: Bool = false
+    var errorMessage: String?
+    var hasInitializedIndex: Bool = true
+    var statusNotice: String?
+
+    var mode: OverlaySearchMode {
+        let trimmed = queryText.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix(">") {
+            return .commandMode
+        }
+        if trimmed.hasPrefix("?") {
+            return .reservedAskMode
+        }
+        return .fileSearch
+    }
+
+    var trimmedQuery: String {
+        queryText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var filteredCommands: [OverlayCommandItem] {
+        guard mode == .commandMode else { return [] }
+        let needle = String(trimmedQuery.dropFirst()).trimmingCharacters(in: .whitespaces)
+            .lowercased()
+        guard !needle.isEmpty else {
+            return OverlayCommandItem.allCommands
+        }
+        return OverlayCommandItem.allCommands.filter { command in
+            command.title.lowercased().contains(needle)
+                || command.subtitle.lowercased().contains(needle)
+                || command.keywords.contains(where: { $0.contains(needle) })
+        }
+    }
+
+    var selectedResult: SearchResult? {
+        guard mode == .fileSearch, results.indices.contains(selectedResultIndex) else {
+            return nil
+        }
+        return results[selectedResultIndex]
+    }
+
+    var selectedCommand: OverlayCommandItem? {
+        let commands = filteredCommands
+        guard mode == .commandMode, commands.indices.contains(selectedCommandIndex) else {
+            return nil
+        }
+        return commands[selectedCommandIndex]
+    }
+
+    func moveSelectionUp() {
+        if isActionPalettePresented {
+            selectedActionIndex = max(0, selectedActionIndex - 1)
+            return
+        }
+        switch mode {
+        case .fileSearch:
+            selectedResultIndex = max(0, selectedResultIndex - 1)
+        case .commandMode:
+            selectedCommandIndex = max(0, selectedCommandIndex - 1)
+        case .reservedAskMode:
+            break
+        }
+    }
+
+    func moveSelectionDown() {
+        if isActionPalettePresented {
+            selectedActionIndex = min(OverlayFileAction.allCases.count - 1, selectedActionIndex + 1)
+            return
+        }
+        switch mode {
+        case .fileSearch:
+            guard !results.isEmpty else { return }
+            selectedResultIndex = min(results.count - 1, selectedResultIndex + 1)
+        case .commandMode:
+            let commands = filteredCommands
+            guard !commands.isEmpty else { return }
+            selectedCommandIndex = min(commands.count - 1, selectedCommandIndex + 1)
+        case .reservedAskMode:
+            break
+        }
+    }
+
+    func resetTransientUI() {
+        isActionPalettePresented = false
+        selectedActionIndex = 0
+        statusNotice = nil
+    }
+
+    func performSearch(storagePaths: SutraStoragePaths) async {
+        statusNotice = nil
+        guard mode == .fileSearch else {
+            results = []
+            totalMatchedCount = 0
+            errorMessage = nil
+            selectedCommandIndex = 0
+            return
+        }
+
+        let trimmed = trimmedQuery
+        guard !trimmed.isEmpty else {
+            results = []
+            totalMatchedCount = 0
+            durationMilliseconds = 0
+            errorMessage = nil
+            selectedResultIndex = 0
+            return
+        }
+
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: dbPath) else {
+            hasInitializedIndex = false
+            results = []
+            totalMatchedCount = 0
+            errorMessage = nil
+            return
+        }
+
+        hasInitializedIndex = true
+        isSearching = true
+        defer { isSearching = false }
+
+        do {
+            let db = try SutraDatabase(
+                databaseURL: storagePaths.databaseFileURL,
+                mode: .readOnly
+            )
+            let response = try await SearchService().search(
+                rawQuery: trimmed,
+                limit: 20,
+                in: db
+            )
+            results = response.results
+            totalMatchedCount = response.totalMatchedCount
+            durationMilliseconds = response.durationMilliseconds
+            errorMessage = nil
+            selectedResultIndex = results.isEmpty ? 0 : min(selectedResultIndex, results.count - 1)
+        } catch let error as SutraError {
+            results = []
+            totalMatchedCount = 0
+            errorMessage = error.userMessage
+        } catch {
+            results = []
+            totalMatchedCount = 0
+            errorMessage = "Unable to search local index."
+        }
+    }
+}

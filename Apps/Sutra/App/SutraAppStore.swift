@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import SutraConfiguration
 import SutraCore
 import SutraFileSystem
 import SutraPersistence
@@ -27,19 +28,28 @@ final class SutraAppStore {
     var searchQueryText: String = ""
     var selectedSearchScope: SearchSourceScope = .all
     var searchResponse: SearchResponse?
+    var preferences: SutraPreferences = .default
+    var requestedSidebarSection: MainSidebarSection?
+    var requestedSearchSelectionID: UUID?
     var isScanning: Bool = false
     var isSearching: Bool = false
     var errorMessage: String?
 
     let storagePaths: SutraStoragePaths
+    private let preferencesStore: SutraPreferencesStore
     private var database: SutraDatabase?
     private let logger = SutraLogger(category: .app)
 
     init(storagePaths: SutraStoragePaths = .standard()) {
         self.storagePaths = storagePaths
+        self.preferencesStore = SutraPreferencesStore(storagePaths: storagePaths)
+        if let saved = try? preferencesStore.load() {
+            self.preferences = saved
+        }
     }
 
     func bootstrap() async {
+        reloadPreferences()
         do {
             let db = try ensureDatabase()
             try await refresh(using: db)
@@ -214,6 +224,60 @@ final class SutraAppStore {
     func revealInFinder(path: String) {
         let url = URL(fileURLWithPath: path)
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func openFile(path: String) {
+        let url = URL(fileURLWithPath: path)
+        NSWorkspace.shared.open(url)
+    }
+
+    func copyPathToClipboard(_ path: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(path, forType: .string)
+    }
+
+    func handoffOverlaySearchToMainWindow(query: String, selectedFileID: UUID?) async {
+        selectedRootFilterID = nil
+        selectedSearchScope = .all
+        searchQueryText = query
+        requestedSearchSelectionID = selectedFileID
+        requestedSidebarSection = .search
+        await runSearch()
+        if let selectedFileID {
+            await loadInspection(for: selectedFileID)
+        }
+    }
+
+    func reloadPreferences() {
+        do {
+            preferences = try preferencesStore.load()
+        } catch let error as SutraError {
+            errorMessage = error.userMessage
+            logger.error(error)
+        } catch {
+            errorMessage = "Failed to load saved preferences."
+        }
+    }
+
+    func updateSearchShortcut(_ shortcut: SearchShortcut?) {
+        var next = preferences
+        next.searchShortcut = shortcut
+        next.searchShortcutDescription = shortcut?.displayString
+        updatePreferences(next)
+    }
+
+    func updatePreferences(_ updated: SutraPreferences) {
+        preferences = updated
+        do {
+            try preferencesStore.save(updated)
+            errorMessage = nil
+        } catch let error as SutraError {
+            errorMessage = error.userMessage
+            logger.error(error)
+        } catch {
+            errorMessage = "Failed to save preferences."
+        }
     }
 
     private func performScanningOperation(

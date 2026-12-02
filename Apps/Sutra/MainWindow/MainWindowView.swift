@@ -1,3 +1,4 @@
+import SutraConfiguration
 import SutraCore
 import SwiftUI
 
@@ -38,7 +39,9 @@ public enum MainSidebarSection: String, CaseIterable, Identifiable, Sendable {
 /// Finder-inspired main management window shell.
 struct MainWindowView: View {
     @State private var selection: MainSidebarSection? = .overview
-    let store: SutraAppStore
+    @Bindable var store: SutraAppStore
+    let hotKeyError: String?
+    let onUpdateShortcut: (SearchShortcut?) -> Void
     let onOpenSearchOverlay: () -> Void
 
     var body: some View {
@@ -62,7 +65,13 @@ struct MainWindowView: View {
                     LocationsView(store: store)
                 case .activity:
                     ActivityView(store: store)
-                case .organizer, .duplicates, .settings:
+                case .settings:
+                    SettingsView(
+                        store: store,
+                        hotKeyError: hotKeyError,
+                        onUpdateShortcut: onUpdateShortcut
+                    )
+                case .organizer, .duplicates:
                     ContentUnavailableView {
                         Label(active.rawValue, systemImage: active.symbolName)
                     } description: {
@@ -94,6 +103,11 @@ struct MainWindowView: View {
         }
         .task {
             await store.bootstrap()
+        }
+        .onChange(of: store.requestedSidebarSection) {
+            guard let requested = store.requestedSidebarSection else { return }
+            selection = requested
+            store.requestedSidebarSection = nil
         }
     }
 }

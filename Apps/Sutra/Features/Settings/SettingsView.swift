@@ -1,0 +1,171 @@
+import AppKit
+import SutraConfiguration
+import SutraCore
+import SwiftUI
+
+/// Native Settings view covering global shortcut selection, index scope controls, and AI status (`ADR-008`, `ADR-009`).
+struct SettingsView: View {
+    @Bindable var store: SutraAppStore
+    let hotKeyError: String?
+    let onUpdateShortcut: (SearchShortcut?) -> Void
+
+    @State private var isRecordingShortcut = false
+    @State private var eventMonitor: Any?
+
+    var body: some View {
+        Form {
+            Section("Floating Search Shortcut") {
+                HStack {
+                    Text("Current Global Shortcut")
+                    Spacer()
+                    Text(store.preferences.searchShortcut?.displayString ?? "None configured")
+                        .fontWeight(.medium)
+                        .foregroundStyle(
+                            store.preferences.searchShortcut == nil ? .secondary : .primary
+                        )
+                }
+
+                HStack(spacing: 8) {
+                    Button(
+                        isRecordingShortcut
+                            ? "Press New Shortcut… (Esc to Cancel)" : "Record Shortcut…"
+                    ) {
+                        toggleShortcutRecorder()
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    if store.preferences.searchShortcut != nil {
+                        Button("Clear") {
+                            stopRecorder()
+                            onUpdateShortcut(nil)
+                        }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Text("Presets:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ForEach(SearchShortcut.presets, id: \.displayString) { preset in
+                        Button(preset.displayString) {
+                            stopRecorder()
+                            onUpdateShortcut(preset)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                if let hotKeyError {
+                    Label(hotKeyError, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text(
+                        "You can always toggle the overlay from Window/Toolbar (`⇧ ⌘ K`) even when no global shortcut is registered."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Indexing & Privacy") {
+                Toggle(
+                    "Pause Automatic Indexing",
+                    isOn: Binding(
+                        get: { store.preferences.isIndexingPaused },
+                        set: { newValue in
+                            var updated = store.preferences
+                            updated.isIndexingPaused = newValue
+                            store.updatePreferences(updated)
+                        }
+                    )
+                )
+
+                LabeledContent("Database Path") {
+                    Text(store.storagePaths.databaseFileURL.path(percentEncoded: false))
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+
+                Text(
+                    "Sutra stores metadata, extracted text, and FTS5 search data locally. Original files remain untouched in your chosen folders."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Section("On-Device Intelligence (Optional)") {
+                let afmStatus = RuntimeCapabilityChecker.appleFoundationModelsStatus()
+                LabeledContent("Apple Foundation Models") {
+                    Text(afmStatus.displayDescription)
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(
+                    "All search, extraction, OCR, and CLI features work deterministically without Apple Intelligence enabled."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Settings")
+        .onDisappear {
+            stopRecorder()
+        }
+    }
+
+    private func toggleShortcutRecorder() {
+        if isRecordingShortcut {
+            stopRecorder()
+            return
+        }
+
+        isRecordingShortcut = true
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Escape cancels shortcut capture.
+            if event.keyCode == 53 {
+                stopRecorder()
+                return nil
+            }
+
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard !flags.isEmpty else {
+                NSSound.beep()
+                return nil
+            }
+
+            let keyLabel = formattedKeyLabel(for: event)
+            let shortcut = SearchShortcut(
+                keyCode: UInt32(event.keyCode),
+                keyLabel: keyLabel,
+                command: flags.contains(.command),
+                option: flags.contains(.option),
+                control: flags.contains(.control),
+                shift: flags.contains(.shift)
+            )
+            stopRecorder()
+            onUpdateShortcut(shortcut)
+            return nil
+        }
+    }
+
+    private func stopRecorder() {
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
+            self.eventMonitor = nil
+        }
+        isRecordingShortcut = false
+    }
+
+    private func formattedKeyLabel(for event: NSEvent) -> String {
+        if event.keyCode == SearchShortcut.spaceKeyCode {
+            return "Space"
+        }
+        let raw = event.charactersIgnoringModifiers?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let raw, !raw.isEmpty {
+            return raw.uppercased()
+        }
+        return "Key \(event.keyCode)"
+    }
+}

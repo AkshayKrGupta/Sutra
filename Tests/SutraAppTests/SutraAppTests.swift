@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import Sutra
+@testable import SutraConfiguration
 @testable import SutraCore
 
 @Suite("Sutra App Shell and Store Tests")
@@ -64,5 +65,59 @@ struct SutraAppTests {
         }
         #expect(store.roots.isEmpty)
         #expect(store.activeFileCount == 0)
+    }
+
+    @Test("Overlay state switches modes, navigates selection, and hands off to main Search view")
+    @MainActor
+    func overlayModesSelectionAndHandoff() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraOverlayTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("alpha receipt".utf8).write(to: folder.appending(path: "alpha.txt"))
+        try Data("beta receipt".utf8).write(to: folder.appending(path: "beta.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(storagePaths: storage)
+        await store.addAndScanFolder(at: folder)
+
+        // Shortcut preferences persist via store.
+        store.updateSearchShortcut(.optionSpace)
+        let reloadedStore = SutraAppStore(storagePaths: storage)
+        #expect(reloadedStore.preferences.searchShortcut == .optionSpace)
+
+        let overlayState = SearchOverlayState()
+        #expect(overlayState.mode == .fileSearch)
+
+        overlayState.queryText = "? why is it missing"
+        #expect(overlayState.mode == .reservedAskMode)
+
+        overlayState.queryText = ">settings"
+        #expect(overlayState.mode == .commandMode)
+        #expect(overlayState.filteredCommands.first?.kind == .openSettings)
+
+        overlayState.queryText = "receipt"
+        await overlayState.performSearch(storagePaths: storage)
+        #expect(overlayState.results.count == 2)
+        #expect(overlayState.selectedResultIndex == 0)
+
+        overlayState.moveSelectionDown()
+        #expect(overlayState.selectedResultIndex == 1)
+        overlayState.moveSelectionDown()
+        #expect(overlayState.selectedResultIndex == 1)
+        overlayState.moveSelectionUp()
+        #expect(overlayState.selectedResultIndex == 0)
+
+        let selectedID = overlayState.selectedResult?.file.id
+        await store.handoffOverlaySearchToMainWindow(query: "receipt", selectedFileID: selectedID)
+        #expect(store.requestedSidebarSection == .search)
+        #expect(store.searchQueryText == "receipt")
+        #expect(store.selectedInspection?.summary.id == selectedID)
     }
 }

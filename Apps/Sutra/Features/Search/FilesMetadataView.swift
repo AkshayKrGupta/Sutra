@@ -62,7 +62,19 @@ struct FilesMetadataView: View {
         .onChange(of: selectedFileID) {
             Task { await store.loadInspection(for: selectedFileID) }
         }
+        .onAppear {
+            applyRequestedSelectionIfNeeded()
+        }
+        .onChange(of: store.requestedSearchSelectionID) {
+            applyRequestedSelectionIfNeeded()
+        }
         .navigationTitle("Search")
+    }
+
+    private func applyRequestedSelectionIfNeeded() {
+        guard let requestedID = store.requestedSearchSelectionID else { return }
+        selectedFileID = requestedID
+        store.requestedSearchSelectionID = nil
     }
 
     private var searchTaskKey: String {
@@ -162,8 +174,8 @@ struct FilesMetadataView: View {
                     FileResultRow(
                         file: hit.file,
                         snippet: hit.snippet,
-                        matchBadge: matchBadgeText(for: hit),
-                        symbolName: symbolName(for: hit.file.status)
+                        matchBadge: SearchMatchFormatting.matchBadgeText(for: hit),
+                        symbolName: SearchMatchFormatting.statusSymbolName(for: hit.file.status)
                     )
                     .tag(hit.file.id)
                 }
@@ -182,91 +194,11 @@ struct FilesMetadataView: View {
                     file: summary.file,
                     snippet: nil,
                     matchBadge: nil,
-                    symbolName: symbolName(for: summary.file.status)
+                    symbolName: SearchMatchFormatting.statusSymbolName(for: summary.file.status)
                 )
                 .tag(summary.id)
             }
         }
-    }
-
-    private func matchBadgeText(for hit: SearchResult) -> String {
-        let base =
-            switch hit.matchSource {
-            case .filename: "Filename"
-            case .extractedText: "Text"
-            case .ocrText: "OCR"
-            case .metadata: "Filter"
-            case .tag: "Tag"
-            }
-        if let pageLabel = hit.matchedPageLabel {
-            return "\(base) • \(pageLabel)"
-        }
-        return base
-    }
-
-    private func symbolName(for status: FileStatus) -> String {
-        switch status {
-        case .active:
-            return "doc"
-        case .missing:
-            return "questionmark.circle"
-        case .inaccessible:
-            return "lock.circle"
-        }
-    }
-}
-
-private struct FileResultRow: View {
-    let file: IndexedFile
-    let snippet: String?
-    let matchBadge: String?
-    let symbolName: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbolName)
-                .foregroundStyle(file.status == .active ? Color.secondary : Color.orange)
-                .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(file.filename)
-                        .fontWeight(.medium)
-                    if let matchBadge {
-                        Text(matchBadge)
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
-                    }
-                }
-
-                Text(file.path)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                if let snippet, !snippet.isEmpty {
-                    Text(snippet)
-                        .font(.caption)
-                        .foregroundStyle(.primary.opacity(0.85))
-                        .lineLimit(2)
-                }
-            }
-
-            Spacer()
-
-            Text(
-                ByteCountFormatter.string(
-                    fromByteCount: file.sizeBytes,
-                    countStyle: .file
-                )
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
     }
 }
 
