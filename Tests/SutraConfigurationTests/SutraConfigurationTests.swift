@@ -1,3 +1,5 @@
+import Foundation
+import SutraCore
 import Testing
 
 @testable import SutraConfiguration
@@ -13,6 +15,7 @@ struct SutraConfigurationTests {
         #expect(!prefs.isAppLockEnabled)
         #expect(prefs.allowBackgroundIndexingWhileLocked)
         #expect(prefs.searchShortcutDescription == nil)
+        #expect(prefs.searchShortcut == nil)
     }
 
     @Test("Initial onboarding state starts at welcome and is not forced")
@@ -22,5 +25,36 @@ struct SutraConfigurationTests {
         #expect(!onboarding.wasSkipped)
         #expect(onboarding.currentStep == .welcome)
         #expect(OnboardingStep.allCases.count == 7)
+    }
+
+    @Test("SearchShortcut formats presets and SutraPreferencesStore persists atomically")
+    func searchShortcutAndPreferencesStore() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(
+                path: "SutraConfigTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: tempDir.appending(path: "AppSupport"),
+            cachesDirectory: tempDir.appending(path: "Caches")
+        )
+        let store = SutraPreferencesStore(storagePaths: storage)
+
+        let initial = try store.load()
+        #expect(initial == .default)
+
+        let shortcut = SearchShortcut.optionSpace
+        #expect(shortcut.displayString == "⌥ Space")
+        #expect(shortcut.carbonModifierFlags == SearchShortcut.carbonOptionKey)
+
+        var updated = initial
+        updated.searchShortcut = shortcut
+        updated.searchShortcutDescription = shortcut.displayString
+        updated.isIndexingPaused = true
+        try store.save(updated)
+
+        let reloaded = try store.load()
+        #expect(reloaded == updated)
+        #expect(reloaded.searchShortcut?.keyCode == SearchShortcut.spaceKeyCode)
     }
 }

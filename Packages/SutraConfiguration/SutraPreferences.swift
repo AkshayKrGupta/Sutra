@@ -8,6 +8,7 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
     public var isAppLockEnabled: Bool
     public var allowBackgroundIndexingWhileLocked: Bool
     public var searchShortcutDescription: String?
+    public var searchShortcut: SearchShortcut?
 
     public init(
         isIndexingPaused: Bool = false,
@@ -15,14 +16,16 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
         isOnDeviceAIEnabled: Bool = false,
         isAppLockEnabled: Bool = false,
         allowBackgroundIndexingWhileLocked: Bool = true,
-        searchShortcutDescription: String? = nil
+        searchShortcutDescription: String? = nil,
+        searchShortcut: SearchShortcut? = nil
     ) {
         self.isIndexingPaused = isIndexingPaused
         self.isBackgroundHelperEnabled = isBackgroundHelperEnabled
         self.isOnDeviceAIEnabled = isOnDeviceAIEnabled
         self.isAppLockEnabled = isAppLockEnabled
         self.allowBackgroundIndexingWhileLocked = allowBackgroundIndexingWhileLocked
-        self.searchShortcutDescription = searchShortcutDescription
+        self.searchShortcut = searchShortcut
+        self.searchShortcutDescription = searchShortcutDescription ?? searchShortcut?.displayString
     }
 
     public static let `default` = SutraPreferences()
