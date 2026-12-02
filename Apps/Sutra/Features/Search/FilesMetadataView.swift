@@ -5,81 +5,25 @@ struct FilesMetadataView: View {
     @Bindable var store: SutraAppStore
     @State private var selectedFileID: UUID?
 
+    private var isShowingSearchResults: Bool {
+        !store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && store.searchResponse != nil
+    }
+
     private var selectedSummary: IndexedFileSummary? {
-        store.files.first(where: { $0.id == selectedFileID })
+        store.summaryForFile(id: selectedFileID)
     }
 
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Picker("Location", selection: $store.selectedRootFilterID) {
-                        Text("All Locations").tag(UUID?.none)
-                        ForEach(store.roots) { root in
-                            Text(root.displayName).tag(UUID?.some(root.id))
-                        }
-                    }
-                    .frame(maxWidth: 220)
-
-                    Picker("Status", selection: $store.selectedStatusFilter) {
-                        Text("All Statuses").tag(FileStatus?.none)
-                        Text("Active").tag(FileStatus?.some(.active))
-                        Text("Missing").tag(FileStatus?.some(.missing))
-                        Text("Inaccessible").tag(FileStatus?.some(.inaccessible))
-                    }
-                    .frame(maxWidth: 160)
-
-                    Spacer()
-
-                    Text("\(store.files.count) shown")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-
+                searchHeaderBar
                 Divider()
-
-                if store.files.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Stored File Metadata", systemImage: "doc.text.magnifyingglass")
-                    } description: {
-                        Text(
-                            "Add and scan a folder location to inspect discovered file metadata and extracted text here. Full-text search arrives in M3."
-                        )
-                    }
-                } else {
-                    List(store.files, selection: $selectedFileID) { summary in
-                        HStack {
-                            Image(systemName: symbolName(for: summary.file.status))
-                                .foregroundStyle(
-                                    summary.file.status == .active
-                                        ? Color.secondary : Color.orange
-                                )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(summary.file.filename)
-                                    .fontWeight(.medium)
-                                Text(summary.file.path)
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            Spacer()
-                            Text(
-                                ByteCountFormatter.string(
-                                    fromByteCount: summary.file.sizeBytes,
-                                    countStyle: .file
-                                )
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                        .tag(summary.id)
-                    }
-                }
+                filterBar
+                Divider()
+                resultsContent
             }
-            .frame(minWidth: 320)
+            .frame(minWidth: 340)
 
             if let selected = selectedSummary {
                 FileDetailPane(
@@ -101,6 +45,14 @@ struct FilesMetadataView: View {
                 .frame(minWidth: 280, idealWidth: 360)
             }
         }
+        .task(id: searchTaskKey) {
+            let trimmed = store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+            }
+            await store.runSearch()
+        }
         .onChange(of: store.selectedRootFilterID) {
             Task { await store.reloadFiles() }
         }
@@ -110,7 +62,146 @@ struct FilesMetadataView: View {
         .onChange(of: selectedFileID) {
             Task { await store.loadInspection(for: selectedFileID) }
         }
-        .navigationTitle("Stored Files")
+        .navigationTitle("Search")
+    }
+
+    private var searchTaskKey: String {
+        "\(store.searchQueryText)|\(store.selectedSearchScope.rawValue)|\(store.selectedRootFilterID?.uuidString ?? "all")"
+    }
+
+    private var searchHeaderBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+
+            TextField(
+                "Search filenames, text, OCR, type:pdf, in:Downloads, after:2026-01-01…",
+                text: $store.searchQueryText
+            )
+            .textFieldStyle(.plain)
+            .onSubmit {
+                Task { await store.runSearch() }
+            }
+
+            if store.isSearching {
+                ProgressView()
+                    .controlSize(.small)
+            } else if !store.searchQueryText.isEmpty {
+                Button {
+                    store.searchQueryText = ""
+                    store.searchResponse = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search query")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.background)
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 10) {
+            Picker("Scope", selection: $store.selectedSearchScope) {
+                Text("All Fields").tag(SearchSourceScope.all)
+                Text("Filename").tag(SearchSourceScope.filename)
+                Text("Content").tag(SearchSourceScope.content)
+                Text("OCR Text").tag(SearchSourceScope.ocr)
+            }
+            .frame(maxWidth: 140)
+
+            Picker("Location", selection: $store.selectedRootFilterID) {
+                Text("All Locations").tag(UUID?.none)
+                ForEach(store.roots) { root in
+                    Text(root.displayName).tag(UUID?.some(root.id))
+                }
+            }
+            .frame(maxWidth: 180)
+
+            if !isShowingSearchResults {
+                Picker("Status", selection: $store.selectedStatusFilter) {
+                    Text("All Statuses").tag(FileStatus?.none)
+                    Text("Active").tag(FileStatus?.some(.active))
+                    Text("Missing").tag(FileStatus?.some(.missing))
+                    Text("Inaccessible").tag(FileStatus?.some(.inaccessible))
+                }
+                .frame(maxWidth: 140)
+            }
+
+            Spacer()
+
+            Text(resultSummaryLabel)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+    }
+
+    private var resultSummaryLabel: String {
+        if let response = store.searchResponse, isShowingSearchResults {
+            return "\(response.totalMatchedCount) match(es) • \(response.durationMilliseconds) ms"
+        }
+        return "\(store.files.count) shown"
+    }
+
+    @ViewBuilder
+    private var resultsContent: some View {
+        if let response = store.searchResponse, isShowingSearchResults {
+            if response.results.isEmpty {
+                ContentUnavailableView {
+                    Label("No Matching Files", systemImage: "magnifyingglass")
+                } description: {
+                    Text("Try broader keywords or adjust type:, in:, after:, or scope filters.")
+                }
+            } else {
+                List(response.results, selection: $selectedFileID) { hit in
+                    FileResultRow(
+                        file: hit.file,
+                        snippet: hit.snippet,
+                        matchBadge: matchBadgeText(for: hit),
+                        symbolName: symbolName(for: hit.file.status)
+                    )
+                    .tag(hit.file.id)
+                }
+            }
+        } else if store.files.isEmpty {
+            ContentUnavailableView {
+                Label("No Stored File Metadata", systemImage: "doc.text.magnifyingglass")
+            } description: {
+                Text(
+                    "Add and scan a folder location to search filenames, extracted text, OCR pages, and tags here."
+                )
+            }
+        } else {
+            List(store.files, selection: $selectedFileID) { summary in
+                FileResultRow(
+                    file: summary.file,
+                    snippet: nil,
+                    matchBadge: nil,
+                    symbolName: symbolName(for: summary.file.status)
+                )
+                .tag(summary.id)
+            }
+        }
+    }
+
+    private func matchBadgeText(for hit: SearchResult) -> String {
+        let base =
+            switch hit.matchSource {
+            case .filename: "Filename"
+            case .extractedText: "Text"
+            case .ocrText: "OCR"
+            case .metadata: "Filter"
+            case .tag: "Tag"
+            }
+        if let pageLabel = hit.matchedPageLabel {
+            return "\(base) • \(pageLabel)"
+        }
+        return base
     }
 
     private func symbolName(for status: FileStatus) -> String {
@@ -122,6 +213,60 @@ struct FilesMetadataView: View {
         case .inaccessible:
             return "lock.circle"
         }
+    }
+}
+
+private struct FileResultRow: View {
+    let file: IndexedFile
+    let snippet: String?
+    let matchBadge: String?
+    let symbolName: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbolName)
+                .foregroundStyle(file.status == .active ? Color.secondary : Color.orange)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(file.filename)
+                        .fontWeight(.medium)
+                    if let matchBadge {
+                        Text(matchBadge)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(.quaternary, in: Capsule())
+                    }
+                }
+
+                Text(file.path)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                if let snippet, !snippet.isEmpty {
+                    Text(snippet)
+                        .font(.caption)
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer()
+
+            Text(
+                ByteCountFormatter.string(
+                    fromByteCount: file.sizeBytes,
+                    countStyle: .file
+                )
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
     }
 }
 

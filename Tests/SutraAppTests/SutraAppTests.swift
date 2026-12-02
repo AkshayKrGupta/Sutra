@@ -31,7 +31,8 @@ struct SutraAppTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
 
-        try Data("invoice".utf8).write(to: folder.appending(path: "invoice.txt"))
+        try Data("invoice payment verification".utf8).write(
+            to: folder.appending(path: "invoice.txt"))
 
         let storage = SutraStoragePaths(
             applicationSupportDirectory: base.appending(
@@ -49,8 +50,14 @@ struct SutraAppTests {
         #expect(store.files.first?.file.filename == "invoice.txt")
         #expect(store.recentSessions.first?.status == .completed)
 
+        store.searchQueryText = "verification type:txt"
+        await store.runSearch()
+        #expect(store.errorMessage == nil)
+        #expect(store.searchResponse?.totalMatchedCount == 1)
+        #expect(store.searchResponse?.results.first?.file.filename == "invoice.txt")
+
         await store.loadInspection(for: store.files.first?.id)
-        #expect(store.selectedInspection?.content?.fullText == "invoice")
+        #expect(store.selectedInspection?.content?.fullText == "invoice payment verification")
 
         if let rootID = store.roots.first?.id {
             await store.removeRoot(id: rootID)

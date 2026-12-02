@@ -5,6 +5,7 @@ import SutraCore
 import SutraFileSystem
 import SutraPersistence
 import SutraProcessing
+import SutraSearch
 
 /// Main-actor application state coordinating folder selection, scanning, extraction/OCR, and inspection.
 @MainActor
@@ -23,7 +24,11 @@ final class SutraAppStore {
     var skippedJobCount: Int = 0
     var selectedRootFilterID: UUID?
     var selectedStatusFilter: FileStatus?
+    var searchQueryText: String = ""
+    var selectedSearchScope: SearchSourceScope = .all
+    var searchResponse: SearchResponse?
     var isScanning: Bool = false
+    var isSearching: Bool = false
     var errorMessage: String?
 
     let storagePaths: SutraStoragePaths
@@ -64,85 +69,43 @@ final class SutraAppStore {
     }
 
     func addAndScanFolder(at url: URL) async {
-        errorMessage = nil
-        isScanning = true
-        defer { isScanning = false }
-
-        do {
-            let db = try ensureDatabase()
+        await performScanningOperation(
+            fallbackMessage: "Failed to add or scan the selected folder."
+        ) { db in
             let service = FolderScanService(database: db, storagePaths: storagePaths)
             let bookmark = ScanRootValidator.createBookmarkData(for: url)
             let root = try await service.addRoot(at: url, bookmarkData: bookmark)
             _ = try await service.scanRoot(id: root.id, triggerKind: .manual)
             let worker = ExtractionJobWorker(database: db)
             _ = try await worker.processPendingJobs()
-            try await refresh(using: db)
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
-        } catch {
-            errorMessage = "Failed to add or scan the selected folder."
         }
     }
 
     func scanRoot(id: UUID) async {
-        errorMessage = nil
-        isScanning = true
-        defer { isScanning = false }
-
-        do {
-            let db = try ensureDatabase()
+        await performScanningOperation(fallbackMessage: "Folder scan failed.") { db in
             let service = FolderScanService(database: db, storagePaths: storagePaths)
             _ = try await service.scanRoot(id: id, triggerKind: .manual)
             let worker = ExtractionJobWorker(database: db)
             _ = try await worker.processPendingJobs()
-            try await refresh(using: db)
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
-        } catch {
-            errorMessage = "Folder scan failed."
         }
     }
 
     func scanAllRoots() async {
-        errorMessage = nil
-        isScanning = true
-        defer { isScanning = false }
-
-        do {
-            let db = try ensureDatabase()
+        await performScanningOperation(fallbackMessage: "Scan failed.") { db in
             let service = FolderScanService(database: db, storagePaths: storagePaths)
             _ = try await service.scanAllActiveRoots(triggerKind: .manual)
             let worker = ExtractionJobWorker(database: db)
             _ = try await worker.processPendingJobs()
-            try await refresh(using: db)
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
-        } catch {
-            errorMessage = "Scan failed."
         }
     }
 
     func retryFailedJobs() async {
-        errorMessage = nil
-        isScanning = true
-        defer { isScanning = false }
-
-        do {
-            let db = try ensureDatabase()
+        await performScanningOperation(fallbackMessage: "Retry failed.") { db in
             _ = try await db.write { conn in
                 try ProcessingJobRepository.resetFailedJobs(on: conn)
             }
             let worker = ExtractionJobWorker(database: db)
             _ = try await worker.processPendingJobs()
-            try await refresh(using: db)
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
-        } catch {
-            errorMessage = "Retry failed."
         }
     }
 
@@ -185,20 +148,57 @@ final class SutraAppStore {
         }
     }
 
-    func loadInspection(for fileID: UUID?) async {
-        guard let fileID else {
-            selectedInspection = nil
+    func runSearch() async {
+        let trimmed = searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            searchResponse = nil
+            errorMessage = nil
             return
         }
-        guard let summary = files.first(where: { $0.id == fileID }) else {
+
+        isSearching = true
+        defer { isSearching = false }
+
+        do {
+            let db = try ensureDatabase()
+            let selectedRootPath = selectedRootFilterID.flatMap { id in
+                roots.first(where: { $0.id == id })?.path
+            }
+            let response = try await SearchService().search(
+                rawQuery: trimmed,
+                folderOverride: selectedRootPath,
+                scopeOverride: selectedSearchScope == .all ? nil : selectedSearchScope,
+                limit: 100,
+                in: db
+            )
+            searchResponse = response
+            errorMessage = nil
+        } catch let error as SutraError {
+            errorMessage = error.userMessage
+            logger.error(error)
+        } catch {
+            errorMessage = "Search failed."
+        }
+    }
+
+    func summaryForFile(id: UUID?) -> IndexedFileSummary? {
+        guard let id else { return nil }
+        if let hit = searchResponse?.results.first(where: { $0.file.id == id }) {
+            return IndexedFileSummary(file: hit.file, metadata: hit.metadata)
+        }
+        return files.first(where: { $0.id == id })
+    }
+
+    func loadInspection(for fileID: UUID?) async {
+        guard let summary = summaryForFile(id: fileID) else {
             selectedInspection = nil
             return
         }
         do {
             let db = try ensureDatabase()
             let detail = try await db.read { conn -> FileInspectionDetail in
-                let content = try FileContentRepository.find(fileID: fileID, on: conn)
-                let pages = try FileContentRepository.listPages(fileID: fileID, on: conn)
+                let content = try FileContentRepository.find(fileID: summary.id, on: conn)
+                let pages = try FileContentRepository.listPages(fileID: summary.id, on: conn)
                 return FileInspectionDetail(summary: summary, content: content, pages: pages)
             }
             selectedInspection = detail
@@ -212,6 +212,26 @@ final class SutraAppStore {
     func revealInFinder(path: String) {
         let url = URL(fileURLWithPath: path)
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func performScanningOperation(
+        fallbackMessage: String,
+        operation: (SutraDatabase) async throws -> Void
+    ) async {
+        errorMessage = nil
+        isScanning = true
+        defer { isScanning = false }
+
+        do {
+            let db = try ensureDatabase()
+            try await operation(db)
+            try await refresh(using: db)
+        } catch let error as SutraError {
+            errorMessage = error.userMessage
+            logger.error(error)
+        } catch {
+            errorMessage = fallbackMessage
+        }
     }
 
     private func ensureDatabase() throws -> SutraDatabase {
@@ -270,5 +290,9 @@ final class SutraAppStore {
         self.failedOrSkippedJobs = snapshot.7
         self.files = snapshot.8
         self.recentSessions = snapshot.9
+
+        if !searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            await runSearch()
+        }
     }
 }
