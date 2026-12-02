@@ -8,6 +8,17 @@ conversational AI or automatic organisation.
 
 ## 2. Milestones
 
+| Milestone | Scope | Status |
+| :--- | :--- | :--- |
+| **M0** | Project foundation, targets, module boundaries, Swift 6 | Completed |
+| **M1** | SQLite schema/migrations, scan-root registry, discovery & reconciliation | Completed |
+| **M2** | TXT/MD/RTF/CSV/JSON/PDFKit/OOXML extraction, Vision OCR, durable job queue | Completed |
+| **M3** | SQLite FTS5 indexing, typed query parser, BM25 ranking, `sutra search` & `doctor` | Completed |
+| **M4** | Floating search overlay (`NSPanel`), global shortcut, Quick Look | Planned |
+| **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Planned |
+| **M6** | Intelligence, duplicates & safe move-to-Trash operations | Planned |
+| **M7** | Release hardening, packaging, signing & notarization | Planned |
+
 ### M0 --- Project foundation
 
 -   Create public repository structure.
