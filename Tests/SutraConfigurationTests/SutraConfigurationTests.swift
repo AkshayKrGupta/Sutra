@@ -56,5 +56,22 @@ struct SutraConfigurationTests {
         let reloaded = try store.load()
         #expect(reloaded == updated)
         #expect(reloaded.searchShortcut?.keyCode == SearchShortcut.spaceKeyCode)
+
+        // Onboarding persistence and corrupted JSON error reporting.
+        let onboardingStore = SutraOnboardingStore(storagePaths: storage)
+        var onboarding = try onboardingStore.load()
+        onboarding.hasCompletedOnboarding = true
+        onboarding.currentStep = .ready
+        try onboardingStore.save(onboarding)
+        #expect(try onboardingStore.load() == onboarding)
+
+        try Data("not valid json".utf8).write(to: store.fileURL)
+        do {
+            _ = try store.load()
+            Issue.record("Expected corrupt preferences JSON to throw SutraError")
+        } catch let error as SutraError {
+            #expect(error.code == .configurationFailure)
+            #expect(error.userMessage.contains("preferences.json"))
+        }
     }
 }

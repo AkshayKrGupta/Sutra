@@ -23,7 +23,17 @@ struct SutraBackgroundMain {
         }
 
         let paths = SutraStoragePaths.standard()
-        let prefs = SutraPreferences.default
+        let prefsStore = SutraPreferencesStore(storagePaths: paths)
+        let prefs: SutraPreferences
+        do {
+            prefs = try prefsStore.load()
+        } catch let error as SutraError {
+            logger.error(error)
+            prefs = .default
+        } catch {
+            logger.warning("Unable to read preferences; falling back to defaults.")
+            prefs = .default
+        }
         let buildInfo = SutraBuildInfo.current
         logger.info(
             "SutraBackground initialized (milestone=\(buildInfo.milestone), ipc=v\(IPCContractVersion.current), paused=\(prefs.isIndexingPaused))"

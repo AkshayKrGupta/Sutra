@@ -13,6 +13,7 @@ public enum SutraExitCode: Int32, Sendable, Codable, Equatable {
 /// Stable, structured error codes for diagnostics and user-facing error mapping.
 public enum SutraErrorCode: String, Sendable, Codable, Equatable {
     case invalidInput = "SUTRA-1001"
+    case configurationFailure = "SUTRA-1101"
     case permissionDenied = "SUTRA-2001"
     case rootOutsideScope = "SUTRA-2002"
     case indexUnavailable = "SUTRA-3001"
@@ -53,8 +54,9 @@ public struct SutraError: Error, Sendable, Equatable, CustomStringConvertible {
             return .indexUnavailable
         case .unsupportedOperation:
             return .unsupportedOperation
-        case .databaseFailure, .writerLockUnavailable, .extractionFailed, .archiveLimitExceeded,
-            .ocrFailed, .ipcUnavailable, .ipcVersionMismatch, .internalFailure:
+        case .configurationFailure, .databaseFailure, .writerLockUnavailable, .extractionFailed,
+            .archiveLimitExceeded, .ocrFailed, .ipcUnavailable, .ipcVersionMismatch,
+            .internalFailure:
             return .generalError
         }
     }

@@ -330,7 +330,7 @@ public struct ExtractionJobWorker: Sendable {
             return .failed(
                 job,
                 code: SutraErrorCode.extractionFailed.rawValue,
-                detail: "Unexpected extraction failure.",
+                detail: "Unexpected extraction failure: \(error.localizedDescription)",
                 retryable: true
             )
         }

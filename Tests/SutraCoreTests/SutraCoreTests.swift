@@ -46,6 +46,9 @@ struct SutraCoreTests {
                 == .unsupportedOperation
         )
         #expect(SutraError(code: .databaseFailure, userMessage: "db").exitCode == .generalError)
+        #expect(
+            SutraError(code: .configurationFailure, userMessage: "prefs").exitCode == .generalError
+        )
     }
 
     @Test("Privacy-safe logger redacts path summaries")
