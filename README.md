@@ -1,34 +1,56 @@
-# Sutra
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Documentation/Assets/sutra-wordmark-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="Documentation/Assets/sutra-wordmark-light.png">
+    <img alt="सूत्र · Sutra — Connect the dots in your files." src="Documentation/Assets/sutra-wordmark-light.png" width="540">
+  </picture>
+</p>
 
-**Connect the dots in your files.**  
-*Local File Intelligence for macOS*
+<p align="center">
+  <strong>Local File Intelligence for macOS</strong> · Offline-first · Apple Silicon (<code>arm64</code>) · macOS 26+
+</p>
 
-> **Status:** M3 — Search and CLI. Blueprint documents live in [`PID/`](PID/README.md).
+<p align="center">
+  <a href="LICENSE"><img alt="License: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-C96428?style=flat-square"></a>
+  <img alt="Platform: macOS 26+ arm64" src="https://img.shields.io/badge/Platform-macOS%2026%2B%20(arm64)-121826?style=flat-square">
+  <img alt="Swift 6.2 Strict Concurrency" src="https://img.shields.io/badge/Swift-6.2%20Strict%20Concurrency-F05138?style=flat-square">
+  <img alt="Privacy: Offline-First · Zero Telemetry" src="https://img.shields.io/badge/Privacy-Offline--First%20%C2%B7%20Local%20Only-1E7E4A?style=flat-square">
+  <img alt="Zero Third-Party Dependencies" src="https://img.shields.io/badge/Dependencies-Zero%203rd--Party-3B4A62?style=flat-square">
+  <a href="PID/ROADMAP_AND_RELEASE.md"><img alt="Blueprint & Roadmap" src="https://img.shields.io/badge/Docs-Architecture%20%26%20Roadmap-4E5D78?style=flat-square"></a>
+</p>
 
-## Overview
+---
 
-Sutra is an offline-first, local-only file intelligence application for macOS (Apple Silicon `arm64`, macOS 26+). It indexes explicitly user-selected folders, extracts metadata and document text, performs on-device OCR, detects exact duplicates and visually similar images, and exposes a fast floating search panel, a native management window, and the `sutra` CLI.
+## What Is Sutra?
 
-Sutra never uploads files, calls external AI APIs, requires an account, or collects telemetry.
+**Sutra** (*"thread"* in Sanskrit) is a fast, offline-first, local-only file intelligence application and CLI built natively for **Apple Silicon Macs (`arm64`, macOS 26+)**.
 
-## Milestone Progress
+It lets you choose specific folders to index, extracts structured text and metadata from documents and images on-device, and helps you find information across scattered local files through a native macOS app, a quick floating search bar, and a scriptable `sutra` CLI — while keeping every byte on your Mac.
 
-| Milestone | Scope | Status |
-| :--- | :--- | :--- |
-| **M0** | Project foundation, targets, module boundaries, Swift 6 | Completed |
-| **M1** | SQLite schema/migrations, scan-root registry, discovery & reconciliation | Completed |
-| **M2** | TXT/MD/RTF/CSV/JSON/PDFKit/OOXML extraction, Vision OCR, durable job queue | Completed |
-| **M3** | SQLite FTS5 indexing, typed query parser, BM25 ranking, `sutra search` & `doctor` | Completed |
-| **M4** | Floating search overlay (`NSPanel`), global shortcut, Quick Look | Upcoming |
-| **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Upcoming |
-| **M6–M7** | Exact/similar duplicates, Trash journal, app lock, notarized release | Upcoming |
+## The Problem It Solves
+
+Modern work leaves critical information fragmented across downloads, PDFs, scanned receipts, screenshots, Office files, and notes:
+
+- **Important text is trapped inside scans and documents.** Filenames rarely describe what is inside a scanned PDF, receipt photo, spreadsheet, or slide deck.
+- **Cloud-powered search trades away privacy.** Most "smart search" tools upload private documents to remote servers, require user accounts, meter external AI APIs, or stop working offline.
+- **Opaque results and risky file cleanup.** Users need to see *why* a file matched (filename, extracted body text, or OCR page number) and inspect changes carefully before moving duplicates or reorganizing folders.
+
+Sutra solves this locally with deterministic indexing and strict user control:
+
+- **Explicit Folder Scope Only:** Indexes only directories you explicitly select — never performs hidden full-disk scans and never copies or moves original files into its index.
+- **Zero Cloud, Zero Telemetry, Zero 3rd-Party Packages:** Built purely on Apple system frameworks (`AppKit`, `SwiftUI`, `PDFKit`, `Vision`, `UniformTypeIdentifiers`, optional on-device `FoundationModels`) and system SQLite3.
+- **Deep Local Extraction & OCR:** Parses plain text, Markdown, RTF, CSV, JSON, native PDFs, bounded OOXML (`DOCX`, `XLSX`, `PPTX` with archive-bomb limits), and recognizes text in images and scanned PDF pages with page-level provenance.
+- **Fast Deterministic Search (`FTS5` + `BM25`):** Supports natural keywords, quoted phrases, and structured filters (`type:`, `in:`, `after:`, `before:`, `size:`, `tag:`, `scope:`) with instant snippets and match provenance — completely functional with or without Apple Intelligence enabled.
+- **Automation-Ready CLI & Native App:** Shares one core search and persistence engine across the SwiftUI/AppKit GUI and the headless `sutra` CLI (with versioned `--json` output and deterministic exit codes).
 
 ## Requirements
 
-- **Hardware:** Apple Silicon Mac (`arm64`)
-- **OS:** macOS 26.0 or later
-- **Toolchain:** Xcode (Swift 6 toolchain and macOS 26+ SDK)
-- **External dependencies:** None — Sutra builds with Apple system frameworks and SQLite3 only (no CocoaPods, Carthage, third-party Swift packages, or cloud keys required)
+| Component | Requirement |
+| :--- | :--- |
+| **Hardware** | Apple Silicon Mac (`arm64`) |
+| **Operating System** | macOS 26.0 or later |
+| **Toolchain** | Xcode with Swift 6.2 toolchain and macOS 26+ SDK |
+| **External Dependencies** | None — builds using Apple system frameworks and SQLite3 only |
 
 ## Local MacBook Setup
 
@@ -57,13 +79,13 @@ Sutra never uploads files, calls external AI APIs, requires an account, or colle
 
 ### 1. CLI & Core Modules (Swift Package Manager)
 
-Build all Swift package libraries (`SutraCore`, `SutraConfiguration`, `SutraIPC`, `SutraPersistence`, `SutraFileSystem`, `SutraVision`, `SutraExtraction`, `SutraProcessing`, `SutraSearch`), `sutra`, and `SutraBackground`:
+Build all shared Swift packages (`SutraCore`, `SutraConfiguration`, `SutraIPC`, `SutraPersistence`, `SutraFileSystem`, `SutraVision`, `SutraExtraction`, `SutraProcessing`, `SutraSearch`), the `sutra` CLI, and `SutraBackground`:
 
 ```bash
 swift build
 ```
 
-Run the SwiftPM test suite (persistence, migrations, FTS5 search, writer lease, file discovery/reconciliation, Vision OCR, document extractors, processing worker, CLI, and architecture boundary tests):
+Run the full Swift Testing suite (persistence, schema migrations, writer lease, folder reconciliation, Vision OCR, document/archive extractors, extraction worker, search parsing/ranking, CLI, and module boundary tests):
 
 ```bash
 swift test
@@ -72,10 +94,10 @@ swift test
 Run the `sutra` CLI locally with `swift run` (or directly via `.build/debug/sutra` after building):
 
 ```bash
-# Show available commands
+# Show all commands and options
 swift run sutra --help
 
-# Run local database & environment diagnostics
+# Run local database, FTS5, Vision OCR, and Apple Foundation Models diagnostics
 swift run sutra doctor
 swift run sutra doctor --json
 
@@ -88,7 +110,7 @@ swift run sutra roots list
 swift run sutra status
 swift run sutra files --limit 25
 
-# Inspect extracted content, page/slide/sheet provenance, and OCR status
+# Inspect extracted content, page/slide/sheet provenance, and OCR queue status
 swift run sutra inspect ~/Downloads/sample.pdf
 swift run sutra queue
 swift run sutra queue --failed --retry
@@ -99,7 +121,7 @@ swift run sutra search "OTP" --in ocr
 swift run sutra search 'quarterly type:pdf after:2026-01-01' --json
 ```
 
-Sutra stores its local SQLite database at `~/Library/Application Support/Sutra/database/sutra.sqlite`. Original user files are never moved or copied into the database.
+Sutra stores its local SQLite WAL database under `~/Library/Application Support/Sutra/database/sutra.sqlite`. Original user files always remain in their original locations.
 
 ### 2. macOS Application (`Sutra.app`) via Xcode
 
@@ -113,13 +135,13 @@ Sutra stores its local SQLite database at `~/Library/Application Support/Sutra/d
 
 2. Select the **`Sutra`** scheme and destination **`My Mac`**.
 3. Press **`⌘R`** to build and launch `Sutra.app` (or **`⌘U`** to run `SutraAppTests`).
-4. In the app, open **Locations** (or **Add Folder…** from **Overview**) to choose one or more folders via the native macOS folder picker. When macOS prompts for folder access (for example `Desktop`, `Documents`, or `Downloads`), approve access so Sutra can scan the folder.
+4. Open **Locations** (or **Add Folder…** from **Overview**) to select one or more folders via the native macOS folder picker and approve macOS folder access if prompted.
 
-> Use the **`SutraCLI`** scheme in Xcode if you want to build or debug the `sutra` command-line binary from Xcode.
+> Use the **`SutraCLI`** scheme in Xcode to build or debug the `sutra` command-line binary inside Xcode.
 
 #### Option B: Command Line (`xcodebuild`)
 
-Build and run the macOS app and `SutraAppTests` from Terminal:
+Build and test the macOS app and `SutraAppTests` from Terminal:
 
 ```bash
 xcodebuild \
@@ -129,7 +151,7 @@ xcodebuild \
   clean build test
 ```
 
-To build only and open the compiled `Sutra.app` from `DerivedData`:
+To build `Sutra.app` into a workspace-local `.build/` folder and launch it:
 
 ```bash
 xcodebuild \
@@ -142,14 +164,14 @@ xcodebuild \
 open .build/XcodeDerivedData/Build/Products/Debug/Sutra.app
 ```
 
-> Note: `.build/` is git-ignored, so using `-derivedDataPath .build/XcodeDerivedData` keeps local Xcode build products inside the workspace without polluting git status.
+> Note: `.build/` is git-ignored, keeping Xcode DerivedData isolated without dirtying git status.
 
 ## Formatting and Linting
 
 Sutra uses Apple's built-in `swift-format` tool from the Xcode toolchain (configured via [`.swift-format`](.swift-format)):
 
 ```bash
-# Check formatting and lint rules strictly (matches CI)
+# Check formatting and lint rules strictly
 xcrun swift-format lint --strict --recursive Packages Sources Apps Tests
 
 # Auto-format all Swift sources in place
@@ -161,13 +183,13 @@ xcrun swift-format format -i --recursive Packages Sources Apps Tests
 ```text
 Sutra/
 ├── Apps/
-│   └── Sutra/                 # macOS SwiftUI + AppKit application target
+│   └── Sutra/                 # macOS SwiftUI + AppKit application target & Assets.xcassets
 ├── Sources/
-│   ├── SutraBackground/       # Per-user login helper executable target
-│   └── sutra/                 # CLI executable target (no AppKit/SwiftUI)
+│   ├── SutraBackground/       # Per-user background helper executable target
+│   └── sutra/                 # CLI executable target (strictly free of AppKit/SwiftUI)
 ├── Packages/
 │   ├── SutraCore/             # Domain models, errors, storage paths, privacy-safe logging
-│   ├── SutraConfiguration/    # Typed preferences, onboarding & capability models
+│   ├── SutraConfiguration/    # Typed preferences, onboarding & runtime capability checks
 │   ├── SutraIPC/              # Versioned typed IPC request/response contracts
 │   ├── SutraPersistence/      # SQLite3 connections, WAL, writer lease, migrations, repositories
 │   ├── SutraFileSystem/       # Scan-root validation, discovery, identity, and reconciliation
@@ -176,22 +198,36 @@ Sutra/
 │   ├── SutraProcessing/       # Bounded-concurrency resumable extraction/OCR job worker
 │   └── SutraSearch/           # Typed search query parser, filters, FTS5/BM25 ranking, snippets
 ├── Tests/                     # Swift Testing suites + module boundary checks
-├── Distribution/              # Packaging, entitlements, and release notes (M7)
-├── Documentation/             # ADR process and engineering boundaries
-├── PID/                       # Project Initiation Documents (blueprint source of truth)
+├── Distribution/              # Packaging, entitlements, and release artifacts
+├── Documentation/             # ADR process, engineering boundaries, and brand assets
+├── PID/                       # Project Initiation Documents, roadmap, and ADRs
 ├── Package.swift              # Swift 6 package manifest for shared modules, CLI, and helper
 ├── Sutra.xcodeproj            # Xcode project for Sutra.app, SutraBackground, SutraCLI, and SutraAppTests
-└── .github/workflows/ci.yml   # CI build, test, and format/lint verification
+└── .github/workflows/ci.yml   # GitHub Actions build, test, and format/lint workflow
 ```
 
-## Architecture & Blueprint
+## Branding & Visual Identity
 
-All product requirements, architecture, technical design, UI/UX direction, roadmap milestones, and Architecture Decision Records are maintained in [`PID/`](PID/README.md). Any change to frozen architectural decisions must be recorded in [`PID/ADRs.md`](PID/ADRs.md) before implementation (see [`Documentation/ADR_PROCESS.md`](Documentation/ADR_PROCESS.md)).
+Sutra's visual identity reflects its Sanskrit root *sūtra* ("thread") and its promise to connect scattered local files cleanly without cloud dependencies or generic AI tropes:
+
+- **Icon Mark:** A Midnight Indigo macOS squircle (`#121826`–`#1D273D`) housing a continuous platinum S-thread linking two cool-slate file nodes through a central brushed Copper-Saffron focal node (`#C96428` light / `#E59553` dark).
+- **Typography:** Bilingual **`सूत्र · Sutra`** lockup pairing **Kohinoor Devanagari** (whose *shirorekha* headline echoes the connecting thread) with native **SF Pro**.
+- **Adaptive Assets:**
+  - App icon, in-app mark, and menu bar template glyph: [`Apps/Sutra/Resources/Assets.xcassets`](Apps/Sutra/Resources/Assets.xcassets)
+  - Light/Dark hero wordmarks and vector SVGs: [`Documentation/Assets/`](Documentation/Assets/)
+  - Full palette, typography, and usage spec: [`Documentation/BRANDING.md`](Documentation/BRANDING.md)
+
+## Architecture, Roadmap & Documentation
+
+- **Product & Technical Blueprint:** [`PID/`](PID/README.md) ([Product Spec](PID/PRODUCT_SPEC.md), [Architecture](PID/ARCHITECTURE.md), [Technical Design](PID/TECHNICAL_DESIGN.md), [UI/UX Design](PID/UI_UX_DESIGN.md))
+- **Milestones & Release Tracking:** [`PID/ROADMAP_AND_RELEASE.md`](PID/ROADMAP_AND_RELEASE.md)
+- **Engineering Boundaries:** [`Documentation/ARCHITECTURE_BOUNDARIES.md`](Documentation/ARCHITECTURE_BOUNDARIES.md)
+- **Architecture Decision Records:** [`PID/ADRs.md`](PID/ADRs.md) (governed by [`Documentation/ADR_PROCESS.md`](Documentation/ADR_PROCESS.md))
 
 ## License
 
-This project is licensed under the **PolyForm Noncommercial License 1.0.0** ([`LICENSE`](LICENSE)).
+Licensed under the **PolyForm Noncommercial License 1.0.0** ([`LICENSE`](LICENSE)).
 
-- **Permitted:** You may use, copy, fork, modify, and distribute this software and derivative works for any **noncommercial purpose** (personal use, study, hobby projects, research, and qualifying noncommercial organizations), provided you retain the license and `Required Notice` lines.
-- **Not permitted:** You may **not** use, copy, fork, or distribute this software or its derivatives for commercial purposes or monetization without a separate commercial agreement from the copyright holder.
-- **Note on project name (`ADR-001`):** The Sutra name is selected as the project direction, while trademark, domain, and name clearance remain outstanding.
+- **Permitted:** Use, copy, fork, modify, and distribute this software and derivative works for any **noncommercial purpose** (personal use, study, hobby projects, research, and qualifying noncommercial organizations), provided you retain the license and `Required Notice` lines.
+- **Not permitted:** Use, copy, fork, or distribute this software or its derivatives for commercial purposes or monetization without a separate commercial agreement from the copyright holder.
+- **Trademarks & Naming (`ADR-001`):** The Sutra name is selected as the project direction; trademark, domain, and name clearance remain outstanding.

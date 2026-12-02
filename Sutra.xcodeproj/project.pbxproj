@@ -25,6 +25,7 @@
 		AA0000010000000000000016 /* SutraExtraction in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000007 /* SutraExtraction */; };
 		AA0000010000000000000017 /* SutraProcessing in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000008 /* SutraProcessing */; };
 		AA0000010000000000000018 /* SutraSearch in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000009 /* SutraSearch */; };
+		AA0000010000000000000019 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000014 /* Assets.xcassets */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
 		AA0000020000000000000003 /* SutraConfiguration in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000002 /* SutraConfiguration */; };
@@ -99,6 +100,7 @@
 		BB0000010000000000000011 /* LocationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationsView.swift; sourceTree = "<group>"; };
 		BB0000010000000000000012 /* FilesMetadataView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesMetadataView.swift; sourceTree = "<group>"; };
 		BB0000010000000000000013 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -270,6 +272,7 @@
 		GG0000010000000000000006 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				BB0000010000000000000014 /* Assets.xcassets */,
 				BB0000010000000000000008 /* Info.plist */,
 			);
 			path = Resources;
@@ -493,6 +496,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA0000010000000000000019 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -606,6 +610,7 @@
 		BC0000010000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -624,6 +629,7 @@
 		BC0000010000000000000002 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
