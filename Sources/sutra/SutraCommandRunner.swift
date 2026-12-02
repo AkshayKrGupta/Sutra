@@ -1,10 +1,12 @@
 import Foundation
+import SutraConfiguration
 import SutraCore
 import SutraExtraction
 import SutraFileSystem
 import SutraIPC
 import SutraPersistence
 import SutraProcessing
+import SutraSearch
 import SutraVision
 
 /// Versioned CLI JSON envelope per TECHNICAL_DESIGN.md section 11.
@@ -37,6 +39,9 @@ public struct DoctorReport: Sendable, Codable, Equatable {
     public let failedJobCount: Int
     public let skippedJobCount: Int
     public let visionOCRAvailable: Bool
+    public let fts5Available: Bool
+    public let indexedSearchDocumentCount: Int
+    public let appleFoundationModelsStatus: String
     public let logsDirectoryPath: String
     public let status: String
 
@@ -56,6 +61,9 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         failedJobCount: Int,
         skippedJobCount: Int,
         visionOCRAvailable: Bool,
+        fts5Available: Bool,
+        indexedSearchDocumentCount: Int,
+        appleFoundationModelsStatus: String,
         logsDirectoryPath: String,
         status: String
     ) {
@@ -74,6 +82,9 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         self.failedJobCount = failedJobCount
         self.skippedJobCount = skippedJobCount
         self.visionOCRAvailable = visionOCRAvailable
+        self.fts5Available = fts5Available
+        self.indexedSearchDocumentCount = indexedSearchDocumentCount
+        self.appleFoundationModelsStatus = appleFoundationModelsStatus
         self.logsDirectoryPath = logsDirectoryPath
         self.status = status
     }
@@ -189,6 +200,12 @@ public enum SutraCommandRunner {
                 storagePaths: storagePaths,
                 fileManager: fileManager
             )
+        case "search":
+            return await handleSearch(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
         default:
             return CLIRunResult(
                 exitCode: .invalidArguments,
@@ -220,7 +237,9 @@ public enum SutraCommandRunner {
         var fileCount = 0
 
         if fileManager.fileExists(atPath: dbPath) {
-            do {
+            let outcome = await withErrorHandling(
+                fallbackMessage: "Failed to read runtime status."
+            ) {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
                 let counts = try await db.read { conn in
@@ -230,16 +249,10 @@ public enum SutraCommandRunner {
                 }
                 rootCount = counts.0
                 fileCount = counts.1
-            } catch let error as SutraError {
-                return failureResult(for: error)
-            } catch {
-                return failureResult(
-                    for: SutraError(
-                        code: .databaseFailure,
-                        userMessage: "Failed to read runtime status.",
-                        diagnosticDetail: String(describing: error)
-                    )
-                )
+                return nil
+            }
+            if let outcome {
+                return outcome
             }
         }
 
@@ -292,10 +305,15 @@ public enum SutraCommandRunner {
         var queuedJobCount = 0
         var failedJobCount = 0
         var skippedJobCount = 0
+        var fts5Available = false
+        var indexedSearchDocumentCount = 0
         let visionAvailable = VisionOCRService.isAvailable()
+        let afmStatus = RuntimeCapabilityChecker.appleFoundationModelsStatus()
 
         if dbExists {
-            do {
+            let outcome = await withErrorHandling(
+                fallbackMessage: "Failed to run database diagnostics."
+            ) {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
                 schemaVersion = try await db.currentSchemaVersion()
@@ -307,7 +325,12 @@ public enum SutraCommandRunner {
                     let queued = try ProcessingJobRepository.count(status: .queued, on: conn)
                     let failed = try ProcessingJobRepository.count(status: .failed, on: conn)
                     let skipped = try ProcessingJobRepository.count(status: .skipped, on: conn)
-                    return (roots, files, extracted, queued, failed, skipped)
+                    let fts5 = try SearchIndexRepository.isFTS5Available(on: conn)
+                    let indexedDocs =
+                        fts5
+                        ? try SearchIndexRepository.indexedDocumentCount(on: conn)
+                        : 0
+                    return (roots, files, extracted, queued, failed, skipped, fts5, indexedDocs)
                 }
                 rootCount = counts.0
                 activeFileCount = counts.1
@@ -315,16 +338,12 @@ public enum SutraCommandRunner {
                 queuedJobCount = counts.3
                 failedJobCount = counts.4
                 skippedJobCount = counts.5
-            } catch let error as SutraError {
-                return failureResult(for: error)
-            } catch {
-                return failureResult(
-                    for: SutraError(
-                        code: .databaseFailure,
-                        userMessage: "Failed to run database diagnostics.",
-                        diagnosticDetail: String(describing: error)
-                    )
-                )
+                fts5Available = counts.6
+                indexedSearchDocumentCount = counts.7
+                return nil
+            }
+            if let outcome {
+                return outcome
             }
         }
 
@@ -350,6 +369,9 @@ public enum SutraCommandRunner {
             failedJobCount: failedJobCount,
             skippedJobCount: skippedJobCount,
             visionOCRAvailable: visionAvailable,
+            fts5Available: fts5Available,
+            indexedSearchDocumentCount: indexedSearchDocumentCount,
+            appleFoundationModelsStatus: afmStatus.displayDescription,
             logsDirectoryPath: storagePaths.logsDirectory.path(percentEncoded: false),
             status: statusText
         )
@@ -364,6 +386,14 @@ public enum SutraCommandRunner {
             case .some(false): "failed"
             case .none: "not-created"
             }
+        let fts5Label =
+            if !dbExists {
+                "not-created"
+            } else if fts5Available {
+                "available (indexed documents: \(indexedSearchDocumentCount))"
+            } else {
+                "missing"
+            }
 
         let output = """
             Sutra Doctor (\(report.buildInfo.milestone))
@@ -371,6 +401,8 @@ public enum SutraCommandRunner {
             - IPC Schema: v\(report.ipcContractVersion)
             - Helper State: \(report.helperState.rawValue) (M5 integration pending)
             - Vision OCR: \(report.visionOCRAvailable ? "available" : "unavailable")
+            - FTS5 Search: \(fts5Label)
+            - Apple Foundation Models: \(afmStatus.displayDescription)
             - Database Path: \(report.databasePath) (exists: \(report.databaseExists ? "yes" : "no"))
             - Schema Version: v\(report.schemaVersion) (integrity: \(integrityLabel))
             - Scan Roots: \(report.scanRootCount)
@@ -976,7 +1008,209 @@ public enum SutraCommandRunner {
         }
     }
 
+    // MARK: - search
+
+    private static func handleSearch(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        var wantsJSON = false
+        var typeOverride: String?
+        var folderOverride: String?
+        var afterOverride: String?
+        var beforeOverride: String?
+        var scopeOverride: SearchSourceScope?
+        var limit = 50
+        var queryTokens: [String] = []
+
+        var index = 0
+        while index < arguments.count {
+            let arg = arguments[index]
+            switch arg {
+            case "--json":
+                wantsJSON = true
+                index += 1
+            case "--type":
+                guard index + 1 < arguments.count else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Missing value after '--type'.\n"
+                    )
+                }
+                typeOverride = arguments[index + 1]
+                index += 2
+            case "--folder", "--in-folder":
+                guard index + 1 < arguments.count else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Missing value after '\(arg)'.\n"
+                    )
+                }
+                folderOverride = arguments[index + 1]
+                index += 2
+            case "--after":
+                guard index + 1 < arguments.count else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Missing value after '--after' (expected YYYY-MM-DD).\n"
+                    )
+                }
+                afterOverride = arguments[index + 1]
+                index += 2
+            case "--before":
+                guard index + 1 < arguments.count else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Missing value after '--before' (expected YYYY-MM-DD).\n"
+                    )
+                }
+                beforeOverride = arguments[index + 1]
+                index += 2
+            case "--in":
+                guard index + 1 < arguments.count else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr:
+                            "Missing value after '--in' (expected all, filename, content, or ocr).\n"
+                    )
+                }
+                let rawScope = arguments[index + 1].lowercased()
+                guard let parsedScope = SearchSourceScope(rawValue: rawScope) else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr:
+                            "Invalid '--in' scope '\(arguments[index + 1])'. Expected all, filename, content, or ocr.\n"
+                    )
+                }
+                scopeOverride = parsedScope
+                index += 2
+            case "--limit":
+                guard index + 1 < arguments.count, let parsed = Int(arguments[index + 1]),
+                    parsed > 0
+                else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Expected a positive integer after '--limit'.\n"
+                    )
+                }
+                limit = parsed
+                index += 2
+            default:
+                if arg.hasPrefix("--") {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Unknown option '\(arg)' for 'search'.\n"
+                    )
+                }
+                queryTokens.append(arg)
+                index += 1
+            }
+        }
+
+        let rawQuery = queryTokens.joined(separator: " ")
+
+        return await runWithDatabaseErrors(
+            fallbackMessage: "Search query failed."
+        ) {
+            let db = try openExistingReadOnlyDatabase(
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+            let service = SearchService()
+            let response = try await service.search(
+                rawQuery: rawQuery,
+                typeOverride: typeOverride,
+                folderOverride: folderOverride,
+                afterOverride: afterOverride,
+                beforeOverride: beforeOverride,
+                scopeOverride: scopeOverride,
+                limit: limit,
+                in: db
+            )
+
+            if wantsJSON {
+                return encodeJSON(command: "search", payload: response)
+            }
+
+            guard !response.results.isEmpty else {
+                return CLIRunResult(
+                    exitCode: .success,
+                    stdout: "No matching files found.\n"
+                )
+            }
+
+            var lines = [
+                "Search results (\(response.results.count) of \(response.totalMatchedCount), \(response.durationMilliseconds) ms):"
+            ]
+            for (offset, hit) in response.results.enumerated() {
+                let pageSuffix = hit.matchedPageLabel.map { " | \($0)" } ?? ""
+                let sourceBadge = hit.matchSource.rawValue
+                let scoreText = String(format: "%.2f", hit.score)
+                lines.append(
+                    "\(offset + 1). \(hit.file.filename) [\(sourceBadge)\(pageSuffix)] (score \(scoreText))"
+                )
+                lines.append("   \(hit.file.path)")
+                if let snippet = hit.snippet, !snippet.isEmpty {
+                    lines.append("   \(snippet)")
+                }
+            }
+            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        }
+    }
+
     // MARK: - Helpers
+
+    private static func withErrorHandling(
+        fallbackCode: SutraErrorCode = .databaseFailure,
+        fallbackMessage: String,
+        operation: () async throws -> CLIRunResult?
+    ) async -> CLIRunResult? {
+        do {
+            return try await operation()
+        } catch let error as SutraError {
+            return failureResult(for: error)
+        } catch {
+            return failureResult(
+                for: SutraError(
+                    code: fallbackCode,
+                    userMessage: fallbackMessage,
+                    diagnosticDetail: String(describing: error)
+                )
+            )
+        }
+    }
+
+    private static func runWithDatabaseErrors(
+        fallbackCode: SutraErrorCode = .databaseFailure,
+        fallbackMessage: String,
+        operation: () async throws -> CLIRunResult
+    ) async -> CLIRunResult {
+        await withErrorHandling(fallbackCode: fallbackCode, fallbackMessage: fallbackMessage) {
+            try await operation()
+        }
+            ?? failureResult(
+                for: SutraError(
+                    code: fallbackCode,
+                    userMessage: fallbackMessage
+                )
+            )
+    }
+
+    private static func openExistingReadOnlyDatabase(
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) throws -> SutraDatabase {
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard fileManager.fileExists(atPath: dbPath) else {
+            throw SutraError(
+                code: .indexUnavailable,
+                userMessage:
+                    "Sutra database has not been initialized yet. Run 'sutra scan <folder>' first."
+            )
+        }
+        return try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+    }
 
     private static func resolveRoot(
         identifier: String,
@@ -1058,6 +1292,8 @@ public enum SutraCommandRunner {
               roots remove <id|path> [--json]   Remove a folder location and its index rows
               scan [<path|id>] [--no-extract] [--json]
                                                 Discover, reconcile, and extract selected folder(s)
+              search <query> [--type <t>] [--in all|filename|content|ocr] [--folder <name>] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit <n>] [--json]
+                                                Search indexed filenames, extracted text, OCR text, and tags
               files [--root <id|path>] [--status <state>] [--limit <n>] [--json]
                                                 Inspect stored file metadata
               inspect <file-id|path> [--json]   Inspect extracted content and page/OCR provenance

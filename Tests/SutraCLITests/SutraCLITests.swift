@@ -70,6 +70,27 @@ struct SutraCLITests {
         #expect(buildInfo?["milestone"] as? String == "M3")
         #expect(payload?["ipcContractVersion"] as? Int == IPCContractVersion.current)
         #expect(payload?["databaseExists"] as? Bool == false)
+        #expect(payload?["fts5Available"] as? Bool == false)
+        #expect(payload?["indexedSearchDocumentCount"] as? Int == 0)
+        #expect(payload?["appleFoundationModelsStatus"] as? String != nil)
+    }
+
+    @Test("Search command reports uninitialized database and invalid arguments cleanly")
+    func searchErrorPaths() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let missingDBResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "search", "invoice"],
+            storagePaths: paths
+        )
+        #expect(missingDBResult.exitCode == .indexUnavailable)
+
+        let badScopeResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "search", "invoice", "--in", "bogus"],
+            storagePaths: paths
+        )
+        #expect(badScopeResult.exitCode == .invalidArguments)
     }
 
     @Test("CLI rejects full-disk root '/' and supports roots, scan, files, status, and doctor")
@@ -80,6 +101,8 @@ struct SutraCLITests {
         let folder = base.appending(path: "SampleDocs", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("note".utf8).write(to: folder.appending(path: "notes.txt"))
+        try Data("Quarterly invoice payment confirmation".utf8).write(
+            to: folder.appending(path: "invoice.md"))
 
         // Reject full-disk scan root.
         let rejected = await SutraCommandRunner.run(
@@ -127,8 +150,45 @@ struct SutraCLITests {
         let queueObj =
             try JSONSerialization.jsonObject(with: Data(queueResult.stdout.utf8)) as? [String: Any]
         let queueData = queueObj?["data"] as? [String: Any]
-        #expect(queueData?["completedCount"] as? Int == 1)
+        #expect(queueData?["completedCount"] as? Int == 2)
         #expect(queueData?["queuedCount"] as? Int == 0)
+
+        // Search indexed files via FTS5 + --type filter.
+        let searchResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "search", "Quarterly", "--type", "md", "--json"],
+            storagePaths: paths
+        )
+        #expect(searchResult.exitCode == .success)
+        let searchObj =
+            try JSONSerialization.jsonObject(with: Data(searchResult.stdout.utf8))
+            as? [String: Any]
+        #expect(searchObj?["command"] as? String == "search")
+        let searchData = searchObj?["data"] as? [String: Any]
+        #expect(searchData?["totalMatchedCount"] as? Int == 1)
+
+        let ocrSearchResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "search", "Quarterly", "--in", "ocr", "--json"],
+            storagePaths: paths
+        )
+        #expect(ocrSearchResult.exitCode == .success)
+        let ocrObj =
+            try JSONSerialization.jsonObject(with: Data(ocrSearchResult.stdout.utf8))
+            as? [String: Any]
+        let ocrData = ocrObj?["data"] as? [String: Any]
+        #expect(ocrData?["totalMatchedCount"] as? Int == 0)
+
+        // Doctor reports FTS5 availability and indexed search count.
+        let doctorResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "doctor", "--json"],
+            storagePaths: paths
+        )
+        #expect(doctorResult.exitCode == .success)
+        let doctorObj =
+            try JSONSerialization.jsonObject(with: Data(doctorResult.stdout.utf8))
+            as? [String: Any]
+        let doctorData = doctorObj?["data"] as? [String: Any]
+        #expect(doctorData?["fts5Available"] as? Bool == true)
+        #expect(doctorData?["indexedSearchDocumentCount"] as? Int == 2)
 
         // Status reflects persisted counts.
         let statusResult = await SutraCommandRunner.run(
@@ -140,7 +200,7 @@ struct SutraCLITests {
             try JSONSerialization.jsonObject(with: Data(statusResult.stdout.utf8)) as? [String: Any]
         let statusData = statusObj?["data"] as? [String: Any]
         #expect(statusData?["scanRootCount"] as? Int == 1)
-        #expect(statusData?["indexedFileCount"] as? Int == 1)
+        #expect(statusData?["indexedFileCount"] as? Int == 2)
 
         // Remove root cleanly.
         let removeResult = await SutraCommandRunner.run(
