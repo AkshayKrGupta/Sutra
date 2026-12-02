@@ -269,3 +269,26 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     SQL or raw user FTS5 operators).
 -   Share the same `SearchService` across both `sutra search` CLI and the
     macOS GUI Search view (`FilesMetadataView`).
+
+## ADR-029 --- M4 global hotkey registration, Quick Look lifecycle, and shared overlay actions
+
+**Status:** Accepted
+
+-   Store `SearchShortcut` (Carbon virtual key code + modifier flags)
+    inside `SutraConfiguration` without importing `AppKit` or `SwiftUI`,
+    persisted atomically via `SutraPreferencesStore`
+    (`Application Support/Sutra/preferences.json`), keeping
+    `searchShortcut` defaulting to `nil` (`ADR-009`).
+-   Implement global hotkey registration via Carbon
+    `RegisterEventHotKey` / `InstallEventHandler` in
+    `GlobalHotKeyManager` so overlay toggle works system-wide without
+    requiring Accessibility permissions or CGEvent keystroke taps.
+-   Host the floating search experience (`SearchOverlayView`) inside a
+    key-capable `NSPanel` (`SearchOverlayController`), supporting `>`
+    command mode, reserved `?` Ask placeholder (`ADR-010`), keyboard
+    selection, `QuickLookUI` (`QLPreviewPanel`) previews, Finder reveal,
+    clipboard copy, `⌘K` action palette, and query/selection handoff
+    to the main window's Search view.
+-   Suspend outside-click auto-dismissal while `QLPreviewPanel` is
+    visible so previewing a file does not prematurely close the search
+    overlay.
