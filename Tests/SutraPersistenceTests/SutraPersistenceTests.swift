@@ -381,9 +381,18 @@ struct SutraPersistenceTests {
             try SearchIndexRepository.removeFile(fileID: file.id, on: conn)
         }
 
-        let remainingCount = try await db.read { conn in
-            try SearchIndexRepository.indexedDocumentCount(on: conn)
+        let (snapshot, remainingCount, singleSummary) = try await db.read { conn in
+            let snap = try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
+            let count = try SearchIndexRepository.indexedDocumentCount(on: conn)
+            let summary = try IndexedFileRepository.findSummary(byID: file.id, on: conn)
+            return (snap, count, summary)
         }
         #expect(remainingCount == 0)
+        #expect(singleSummary?.file.filename == "coffee.pdf")
+        #expect(snapshot.scanRootCount == 1)
+        #expect(snapshot.activeFileCount == 1)
+        #expect(snapshot.extractedContentCount == 1)
+        #expect(snapshot.fts5Available)
+        #expect(snapshot.indexedSearchDocumentCount == 0)
     }
 }

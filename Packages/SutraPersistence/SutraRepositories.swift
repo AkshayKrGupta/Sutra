@@ -324,6 +324,24 @@ public enum IndexedFileRepository {
         return summaries
     }
 
+    /// Fetches a single `IndexedFileSummary` by file UUID without loading sibling rows.
+    public static func findSummary(
+        byID fileID: UUID,
+        on conn: SQLiteConnection
+    ) throws -> IndexedFileSummary? {
+        let sql = """
+            SELECT \(summarySelectColumnsSQL)
+            FROM files f
+            LEFT JOIN file_metadata m ON m.file_id = f.id
+            WHERE f.id = ?
+            LIMIT 1;
+            """
+        let stmt = try conn.prepare(sql)
+        try stmt.bind(fileID.uuidString, at: 1)
+        guard try stmt.step() else { return nil }
+        return decodeSummary(from: stmt)
+    }
+
     static let summarySelectColumnsSQL = """
         f.id, f.root_id, f.volume_id, f.resource_id, f.path, f.filename,
         f.file_extension, f.uti, f.size_bytes, f.created_at, f.modified_at,

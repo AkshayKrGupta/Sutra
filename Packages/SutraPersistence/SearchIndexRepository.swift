@@ -269,7 +269,7 @@ public enum SearchIndexRepository {
             let bodySnippet = stmt.columnText(24)
             let ocrSnippet = stmt.columnText(25)
 
-            let matchInfo = resolveMatchContext(
+            let matchInfo = try resolveMatchContext(
                 file: summary.file,
                 query: query,
                 filenameSnippet: fnameSnippet,
@@ -366,7 +366,7 @@ public enum SearchIndexRepository {
         extractedSnippet: String?,
         ocrSnippet: String?,
         on conn: SQLiteConnection
-    ) -> MatchContext {
+    ) throws -> MatchContext {
         guard query.hasTextQuery else {
             return MatchContext(
                 source: query.tagFilter != nil ? .tag : .metadata,
@@ -385,7 +385,7 @@ public enum SearchIndexRepository {
         let hasBodySnippet = extractedSnippet?.contains("[") == true
 
         if query.sourceScope == .ocr || (hasOCRSnippet && !hasBodySnippet && !filenameMatches) {
-            let pageInfo = findMatchingPage(
+            let pageInfo = try findMatchingPage(
                 fileID: file.id,
                 terms: lowerTerms,
                 ocrOnly: true,
@@ -410,7 +410,7 @@ public enum SearchIndexRepository {
         }
 
         if hasBodySnippet {
-            let pageInfo = findMatchingPage(
+            let pageInfo = try findMatchingPage(
                 fileID: file.id,
                 terms: lowerTerms,
                 ocrOnly: false,
@@ -425,7 +425,7 @@ public enum SearchIndexRepository {
         }
 
         if hasOCRSnippet {
-            let pageInfo = findMatchingPage(
+            let pageInfo = try findMatchingPage(
                 fileID: file.id,
                 terms: lowerTerms,
                 ocrOnly: true,
@@ -470,10 +470,8 @@ public enum SearchIndexRepository {
         terms: [String],
         ocrOnly: Bool,
         on conn: SQLiteConnection
-    ) -> (pageNumber: Int, label: String?, preview: String)? {
-        guard let pages = try? FileContentRepository.listPages(fileID: fileID, on: conn) else {
-            return nil
-        }
+    ) throws -> (pageNumber: Int, label: String?, preview: String)? {
+        let pages = try FileContentRepository.listPages(fileID: fileID, on: conn)
         let filtered = pages.filter { page in
             let isOCR = page.sourceKind == .ocrImage || page.sourceKind == .ocrPDFPage
             return ocrOnly ? isOCR : !isOCR

@@ -4,12 +4,19 @@ import SutraCore
 /// Parses natural search terms, quoted phrases, and structured `key:value` operators into a `SearchQuery`,
 /// and produces injection-safe SQLite FTS5 `MATCH` expressions.
 public enum SearchQueryParser {
+    // Stateless GMT ISO-8601 `YYYY-MM-DD` parser safe under Swift 6 concurrency without per-call formatter setup.
+    private static let isoDateStyle = Date.ISO8601FormatStyle(timeZone: .gmt)
+        .year()
+        .month()
+        .day()
+
     private enum ParsedToken {
         case word(String)
         case phrase(String)
         case keyValue(key: String, value: String)
     }
 
+    /// Parses a raw query string plus optional CLI overrides into a validated `SearchQuery`.
     public static func parse(
         _ rawInput: String,
         typeOverride: String? = nil,
@@ -246,14 +253,7 @@ public enum SearchQueryParser {
     // MARK: - Operator Parsing
 
     private static func parseISODate(_ value: String, operatorName: String) throws -> Date {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.isLenient = false
-
-        guard let date = formatter.date(from: value) else {
+        guard value.count == 10, let date = try? isoDateStyle.parse(value) else {
             throw SutraError(
                 code: .invalidInput,
                 userMessage: "Invalid date '\(value)' for '\(operatorName)'. Expected YYYY-MM-DD."

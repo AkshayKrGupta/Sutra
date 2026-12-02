@@ -6,6 +6,7 @@ import SutraPersistence
 public struct SearchService: Sendable {
     public init() {}
 
+    /// Parses a raw query string (plus optional CLI/UI overrides) and executes deterministic FTS5 search.
     public func search(
         rawQuery: String,
         typeOverride: String? = nil,
@@ -28,6 +29,7 @@ public struct SearchService: Sendable {
         return try await search(query, in: db)
     }
 
+    /// Executes a pre-parsed `SearchQuery` against SQLite FTS5 and metadata filters.
     public func search(
         _ query: SearchQuery,
         in db: SutraDatabase
@@ -53,6 +55,7 @@ public struct SearchService: Sendable {
         }
     }
 
+    /// Attaches a normalized tag to an indexed file and synchronizes its FTS5 search entry.
     public func addTag(
         _ tag: String,
         toFileID fileID: UUID,

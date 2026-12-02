@@ -48,6 +48,8 @@ public enum TypeFilterResolver {
         "video": (["mp4", "mov", "m4v", "mkv", "avi"], ["public.movie"]),
     ]
 
+    /// Resolves a `type:` alias or extension (with or without leading dot) into extension/UTI filters.
+    /// Known aliases map deterministically without relying on LaunchServices availability.
     public static func resolve(_ rawType: String) -> SearchFilterPredicate {
         let trimmed = rawType.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))

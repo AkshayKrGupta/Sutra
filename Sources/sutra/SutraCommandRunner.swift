@@ -299,14 +299,7 @@ public enum SutraCommandRunner {
         let dbExists = fileManager.fileExists(atPath: dbPath)
         var schemaVersion = 0
         var integrityOK: Bool?
-        var rootCount = 0
-        var activeFileCount = 0
-        var extractedContentCount = 0
-        var queuedJobCount = 0
-        var failedJobCount = 0
-        var skippedJobCount = 0
-        var fts5Available = false
-        var indexedSearchDocumentCount = 0
+        var snapshot: IndexHealthSnapshot?
         let visionAvailable = VisionOCRService.isAvailable()
         let afmStatus = RuntimeCapabilityChecker.appleFoundationModelsStatus()
 
@@ -318,28 +311,9 @@ public enum SutraCommandRunner {
                     databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
                 schemaVersion = try await db.currentSchemaVersion()
                 integrityOK = try await db.verifyIntegrity()
-                let counts = try await db.read { conn in
-                    let roots = try ScanRootRepository.count(on: conn)
-                    let files = try IndexedFileRepository.count(status: .active, on: conn)
-                    let extracted = try FileContentRepository.count(on: conn)
-                    let queued = try ProcessingJobRepository.count(status: .queued, on: conn)
-                    let failed = try ProcessingJobRepository.count(status: .failed, on: conn)
-                    let skipped = try ProcessingJobRepository.count(status: .skipped, on: conn)
-                    let fts5 = try SearchIndexRepository.isFTS5Available(on: conn)
-                    let indexedDocs =
-                        fts5
-                        ? try SearchIndexRepository.indexedDocumentCount(on: conn)
-                        : 0
-                    return (roots, files, extracted, queued, failed, skipped, fts5, indexedDocs)
+                snapshot = try await db.read { conn in
+                    try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
                 }
-                rootCount = counts.0
-                activeFileCount = counts.1
-                extractedContentCount = counts.2
-                queuedJobCount = counts.3
-                failedJobCount = counts.4
-                skippedJobCount = counts.5
-                fts5Available = counts.6
-                indexedSearchDocumentCount = counts.7
                 return nil
             }
             if let outcome {
@@ -362,15 +336,15 @@ public enum SutraCommandRunner {
             databaseExists: dbExists,
             schemaVersion: schemaVersion,
             databaseIntegrityOK: integrityOK,
-            scanRootCount: rootCount,
-            activeFileCount: activeFileCount,
-            extractedContentCount: extractedContentCount,
-            queuedJobCount: queuedJobCount,
-            failedJobCount: failedJobCount,
-            skippedJobCount: skippedJobCount,
+            scanRootCount: snapshot?.scanRootCount ?? 0,
+            activeFileCount: snapshot?.activeFileCount ?? 0,
+            extractedContentCount: snapshot?.extractedContentCount ?? 0,
+            queuedJobCount: snapshot?.queuedJobCount ?? 0,
+            failedJobCount: snapshot?.failedJobCount ?? 0,
+            skippedJobCount: snapshot?.skippedJobCount ?? 0,
             visionOCRAvailable: visionAvailable,
-            fts5Available: fts5Available,
-            indexedSearchDocumentCount: indexedSearchDocumentCount,
+            fts5Available: snapshot?.fts5Available ?? false,
+            indexedSearchDocumentCount: snapshot?.indexedSearchDocumentCount ?? 0,
             appleFoundationModelsStatus: afmStatus.displayDescription,
             logsDirectoryPath: storagePaths.logsDirectory.path(percentEncoded: false),
             status: statusText
@@ -389,8 +363,8 @@ public enum SutraCommandRunner {
         let fts5Label =
             if !dbExists {
                 "not-created"
-            } else if fts5Available {
-                "available (indexed documents: \(indexedSearchDocumentCount))"
+            } else if report.fts5Available {
+                "available (indexed documents: \(report.indexedSearchDocumentCount))"
             } else {
                 "missing"
             }
@@ -446,7 +420,7 @@ public enum SutraCommandRunner {
                 return CLIRunResult(exitCode: .success, stdout: "No folders registered.\n")
             }
 
-            do {
+            return await runWithDatabaseErrors(fallbackMessage: "Failed to list scan roots.") {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
                 let roots = try await db.read { conn in
@@ -463,16 +437,6 @@ public enum SutraCommandRunner {
                 }
                 return CLIRunResult(
                     exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
-            } catch let error as SutraError {
-                return failureResult(for: error)
-            } catch {
-                return failureResult(
-                    for: SutraError(
-                        code: .databaseFailure,
-                        userMessage: "Failed to list scan roots.",
-                        diagnosticDetail: String(describing: error)
-                    )
-                )
             }
 
         case "add":
@@ -484,7 +448,7 @@ public enum SutraCommandRunner {
             }
             let expanded = NSString(string: rawPath).expandingTildeInPath
             let url = URL(fileURLWithPath: expanded, isDirectory: true)
-            do {
+            return await runWithDatabaseErrors(fallbackMessage: "Failed to add scan root.") {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
                 let scanner = FolderScanService(database: db, storagePaths: storagePaths)
@@ -496,16 +460,6 @@ public enum SutraCommandRunner {
                     exitCode: .success,
                     stdout: "Added root \(root.id.uuidString): \(root.path)\n"
                 )
-            } catch let error as SutraError {
-                return failureResult(for: error)
-            } catch {
-                return failureResult(
-                    for: SutraError(
-                        code: .databaseFailure,
-                        userMessage: "Failed to add scan root.",
-                        diagnosticDetail: String(describing: error)
-                    )
-                )
             }
 
         case "remove":
@@ -515,7 +469,7 @@ public enum SutraCommandRunner {
                     stderr: "Usage: sutra roots remove <root-id-or-path> [--json]\n"
                 )
             }
-            do {
+            return await runWithDatabaseErrors(fallbackMessage: "Failed to remove scan root.") {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
                 let targetRoot = try await resolveRoot(identifier: identifier, in: db)
@@ -535,16 +489,6 @@ public enum SutraCommandRunner {
                 return CLIRunResult(
                     exitCode: .success,
                     stdout: "Removed root \(targetRoot.id.uuidString): \(targetRoot.path)\n"
-                )
-            } catch let error as SutraError {
-                return failureResult(for: error)
-            } catch {
-                return failureResult(
-                    for: SutraError(
-                        code: .databaseFailure,
-                        userMessage: "Failed to remove scan root.",
-                        diagnosticDetail: String(describing: error)
-                    )
                 )
             }
 
@@ -573,7 +517,7 @@ public enum SutraCommandRunner {
             )
         }
 
-        do {
+        return await runWithDatabaseErrors(fallbackMessage: "Folder scan failed.") {
             let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
             let scanner = FolderScanService(database: db, storagePaths: storagePaths)
             let worker = ExtractionJobWorker(database: db)
@@ -624,16 +568,6 @@ public enum SutraCommandRunner {
                 output += formatExtractionSummary(extractionSummary)
             }
             return CLIRunResult(exitCode: .success, stdout: output)
-        } catch let error as SutraError {
-            return failureResult(for: error)
-        } catch {
-            return failureResult(
-                for: SutraError(
-                    code: .databaseFailure,
-                    userMessage: "Folder scan failed.",
-                    diagnosticDetail: String(describing: error)
-                )
-            )
         }
     }
 
@@ -682,9 +616,7 @@ public enum SutraCommandRunner {
                 statusFilter = parsed
                 index += 2
             case "--limit":
-                guard index + 1 < arguments.count, let parsedLimit = Int(arguments[index + 1]),
-                    parsedLimit > 0
-                else {
+                guard let parsedLimit = parsePositiveInt(at: index + 1, in: arguments) else {
                     return CLIRunResult(
                         exitCode: .invalidArguments,
                         stderr: "Invalid '--limit' value.\n"
@@ -700,25 +632,23 @@ public enum SutraCommandRunner {
             }
         }
 
-        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-        guard fileManager.fileExists(atPath: dbPath) else {
-            return failureResult(
-                for: SutraError(
-                    code: .indexUnavailable,
-                    userMessage: "No index database exists yet. Run 'sutra scan <folder>' first."
-                )
-            )
-        }
+        let resolvedStatusFilter = statusFilter
+        let resolvedLimit = limit
+        let resolvedRootFilter = rootFilter
 
-        do {
-            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+        return await runWithDatabaseErrors(fallbackMessage: "Failed to query stored files.") {
+            let db = try openExistingReadOnlyDatabase(
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
             let resolvedRootID: UUID?
-            if let rootFilter {
-                guard let root = try await resolveRoot(identifier: rootFilter, in: db) else {
+            if let resolvedRootFilter {
+                guard let root = try await resolveRoot(identifier: resolvedRootFilter, in: db)
+                else {
                     return failureResult(
                         for: SutraError(
                             code: .invalidInput,
-                            userMessage: "No registered root matched '\(rootFilter)'."
+                            userMessage: "No registered root matched '\(resolvedRootFilter)'."
                         )
                     )
                 }
@@ -727,8 +657,6 @@ public enum SutraCommandRunner {
                 resolvedRootID = nil
             }
 
-            let resolvedStatusFilter = statusFilter
-            let resolvedLimit = limit
             let summaries = try await db.read { conn in
                 try IndexedFileRepository.listSummaries(
                     rootID: resolvedRootID,
@@ -753,16 +681,6 @@ public enum SutraCommandRunner {
                     "\(f.status.rawValue)\t\(f.sizeBytes)B\t\(kind)\t\(f.path)"
             }
             return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
-        } catch let error as SutraError {
-            return failureResult(for: error)
-        } catch {
-            return failureResult(
-                for: SutraError(
-                    code: .databaseFailure,
-                    userMessage: "Failed to query stored files.",
-                    diagnosticDetail: String(describing: error)
-                )
-            )
         }
     }
 
@@ -783,38 +701,12 @@ public enum SutraCommandRunner {
             )
         }
 
-        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-        guard fileManager.fileExists(atPath: dbPath) else {
-            return failureResult(
-                for: SutraError(
-                    code: .indexUnavailable,
-                    userMessage: "No index database exists yet. Run 'sutra scan <folder>' first."
-                )
+        return await runWithDatabaseErrors(fallbackMessage: "Failed to inspect stored file.") {
+            let db = try openExistingReadOnlyDatabase(
+                storagePaths: storagePaths,
+                fileManager: fileManager
             )
-        }
-
-        do {
-            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
-            let maybeFile: IndexedFile?
-            if let uuid = UUID(uuidString: identifier) {
-                maybeFile = try await db.read { conn in
-                    try IndexedFileRepository.find(byID: uuid, on: conn)
-                }
-            } else {
-                let expanded = NSString(string: identifier).expandingTildeInPath
-                let canonical = SutraStoragePaths.normalizedPath(
-                    for: URL(fileURLWithPath: expanded),
-                    resolvingSymlinks: true
-                )
-                maybeFile = try await db.read { conn in
-                    if let exact = try IndexedFileRepository.find(byPath: canonical, on: conn) {
-                        return exact
-                    }
-                    return try IndexedFileRepository.find(byPath: expanded, on: conn)
-                }
-            }
-
-            guard let file = maybeFile else {
+            guard let file = try await resolveIndexedFile(identifier: identifier, in: db) else {
                 return failureResult(
                     for: SutraError(
                         code: .invalidInput,
@@ -824,14 +716,8 @@ public enum SutraCommandRunner {
             }
 
             let detail = try await db.read { conn -> FileInspectionDetail in
-                let summaries = try IndexedFileRepository.listSummaries(
-                    rootID: file.rootID,
-                    status: nil,
-                    limit: 5_000,
-                    on: conn
-                )
                 let summary =
-                    summaries.first(where: { $0.id == file.id })
+                    try IndexedFileRepository.findSummary(byID: file.id, on: conn)
                     ?? IndexedFileSummary(file: file, metadata: nil)
                 let content = try FileContentRepository.find(fileID: file.id, on: conn)
                 let pages = try FileContentRepository.listPages(fileID: file.id, on: conn)
@@ -873,16 +759,6 @@ public enum SutraCommandRunner {
                 lines.append("Extraction: not extracted yet")
             }
             return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
-        } catch let error as SutraError {
-            return failureResult(for: error)
-        } catch {
-            return failureResult(
-                for: SutraError(
-                    code: .databaseFailure,
-                    userMessage: "Failed to inspect stored file.",
-                    diagnosticDetail: String(describing: error)
-                )
-            )
         }
     }
 
@@ -912,9 +788,7 @@ public enum SutraCommandRunner {
                 shouldRetry = true
                 index += 1
             case "--limit":
-                guard index + 1 < arguments.count, let parsed = Int(arguments[index + 1]),
-                    parsed > 0
-                else {
+                guard let parsed = parsePositiveInt(at: index + 1, in: arguments) else {
                     return CLIRunResult(
                         exitCode: .invalidArguments,
                         stderr: "Invalid '--limit' value.\n"
@@ -930,18 +804,16 @@ public enum SutraCommandRunner {
             }
         }
 
-        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-        guard fileManager.fileExists(atPath: dbPath) else {
-            return failureResult(
-                for: SutraError(
-                    code: .indexUnavailable,
-                    userMessage: "No index database exists yet. Run 'sutra scan <folder>' first."
-                )
-            )
-        }
+        let resolvedFailedOnly = failedOnly
+        let resolvedLimit = limit
+        let resolvedRetry = shouldRetry
 
-        do {
-            if shouldRetry {
+        return await runWithDatabaseErrors(fallbackMessage: "Failed to inspect processing queue.") {
+            let db = try openExistingReadOnlyDatabase(
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+            if resolvedRetry {
                 let rwDB = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL,
                     mode: .readWrite
@@ -953,16 +825,8 @@ public enum SutraCommandRunner {
                 _ = try await worker.processPendingJobs()
             }
 
-            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
-            let resolvedFailedOnly = failedOnly
-            let resolvedLimit = limit
             let report = try await db.read { conn -> QueueStatusReport in
-                let queued = try ProcessingJobRepository.count(status: .queued, on: conn)
-                let running = try ProcessingJobRepository.count(status: .running, on: conn)
-                let completed = try ProcessingJobRepository.count(status: .completed, on: conn)
-                let retry = try ProcessingJobRepository.count(status: .retryScheduled, on: conn)
-                let failed = try ProcessingJobRepository.count(status: .failed, on: conn)
-                let skipped = try ProcessingJobRepository.count(status: .skipped, on: conn)
+                let snapshot = try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
                 let filterStatuses: [ProcessingJobStatus]? =
                     resolvedFailedOnly ? [.failed, .retryScheduled, .skipped] : nil
                 let jobs = try ProcessingJobRepository.listJobs(
@@ -971,12 +835,12 @@ public enum SutraCommandRunner {
                     on: conn
                 )
                 return QueueStatusReport(
-                    queuedCount: queued,
-                    runningCount: running,
-                    completedCount: completed,
-                    retryScheduledCount: retry,
-                    failedCount: failed,
-                    skippedCount: skipped,
+                    queuedCount: snapshot.queuedJobCount,
+                    runningCount: snapshot.runningJobCount,
+                    completedCount: snapshot.completedJobCount,
+                    retryScheduledCount: snapshot.retryScheduledJobCount,
+                    failedCount: snapshot.failedJobCount,
+                    skippedCount: snapshot.skippedJobCount,
                     jobs: jobs
                 )
             }
@@ -995,16 +859,6 @@ public enum SutraCommandRunner {
                 )
             }
             return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
-        } catch let error as SutraError {
-            return failureResult(for: error)
-        } catch {
-            return failureResult(
-                for: SutraError(
-                    code: .databaseFailure,
-                    userMessage: "Failed to inspect processing queue.",
-                    diagnosticDetail: String(describing: error)
-                )
-            )
         }
     }
 
@@ -1086,9 +940,7 @@ public enum SutraCommandRunner {
                 scopeOverride = parsedScope
                 index += 2
             case "--limit":
-                guard index + 1 < arguments.count, let parsed = Int(arguments[index + 1]),
-                    parsed > 0
-                else {
+                guard let parsed = parsePositiveInt(at: index + 1, in: arguments) else {
                     return CLIRunResult(
                         exitCode: .invalidArguments,
                         stderr: "Expected a positive integer after '--limit'.\n"
@@ -1212,6 +1064,27 @@ public enum SutraCommandRunner {
         return try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
     }
 
+    private static func parsePositiveInt(at valueIndex: Int, in arguments: [String]) -> Int? {
+        guard valueIndex < arguments.count, let parsed = Int(arguments[valueIndex]), parsed > 0
+        else {
+            return nil
+        }
+        return parsed
+    }
+
+    private static func candidatePaths(
+        for identifier: String, isDirectory: Bool
+    ) -> (
+        canonical: String, expanded: String
+    ) {
+        let expanded = NSString(string: identifier).expandingTildeInPath
+        let canonical = SutraStoragePaths.normalizedPath(
+            for: URL(fileURLWithPath: expanded, isDirectory: isDirectory),
+            resolvingSymlinks: true
+        )
+        return (canonical, expanded)
+    }
+
     private static func resolveRoot(
         identifier: String,
         in database: SutraDatabase
@@ -1221,16 +1094,30 @@ public enum SutraCommandRunner {
                 try ScanRootRepository.find(byID: uuid, on: conn)
             }
         }
-        let expanded = NSString(string: identifier).expandingTildeInPath
-        let canonicalPath = SutraStoragePaths.normalizedPath(
-            for: URL(fileURLWithPath: expanded, isDirectory: true),
-            resolvingSymlinks: true
-        )
+        let paths = candidatePaths(for: identifier, isDirectory: true)
         return try await database.read { conn in
-            if let exact = try ScanRootRepository.find(byPath: canonicalPath, on: conn) {
+            if let exact = try ScanRootRepository.find(byPath: paths.canonical, on: conn) {
                 return exact
             }
-            return try ScanRootRepository.find(byPath: expanded, on: conn)
+            return try ScanRootRepository.find(byPath: paths.expanded, on: conn)
+        }
+    }
+
+    private static func resolveIndexedFile(
+        identifier: String,
+        in database: SutraDatabase
+    ) async throws -> IndexedFile? {
+        if let uuid = UUID(uuidString: identifier) {
+            return try await database.read { conn in
+                try IndexedFileRepository.find(byID: uuid, on: conn)
+            }
+        }
+        let paths = candidatePaths(for: identifier, isDirectory: false)
+        return try await database.read { conn in
+            if let exact = try IndexedFileRepository.find(byPath: paths.canonical, on: conn) {
+                return exact
+            }
+            return try IndexedFileRepository.find(byPath: paths.expanded, on: conn)
         }
     }
 

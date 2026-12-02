@@ -11,6 +11,18 @@ Sutra is an offline-first, local-only file intelligence application for macOS (A
 
 Sutra never uploads files, calls external AI APIs, requires an account, or collects telemetry.
 
+## Milestone Progress
+
+| Milestone | Scope | Status |
+| :--- | :--- | :--- |
+| **M0** | Project foundation, targets, module boundaries, Swift 6 | Completed |
+| **M1** | SQLite schema/migrations, scan-root registry, discovery & reconciliation | Completed |
+| **M2** | TXT/MD/RTF/CSV/JSON/PDFKit/OOXML extraction, Vision OCR, durable job queue | Completed |
+| **M3** | SQLite FTS5 indexing, typed query parser, BM25 ranking, `sutra search` & `doctor` | Completed |
+| **M4** | Floating search overlay (`NSPanel`), global shortcut, Quick Look | Upcoming |
+| **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Upcoming |
+| **M6–M7** | Exact/similar duplicates, Trash journal, app lock, notarized release | Upcoming |
+
 ## Requirements
 
 - **Hardware:** Apple Silicon Mac (`arm64`)

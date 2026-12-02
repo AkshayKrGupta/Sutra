@@ -174,9 +174,11 @@ final class SutraAppStore {
             searchResponse = response
             errorMessage = nil
         } catch let error as SutraError {
+            searchResponse = nil
             errorMessage = error.userMessage
             logger.error(error)
         } catch {
+            searchResponse = nil
             errorMessage = "Search failed."
         }
     }
@@ -247,13 +249,8 @@ final class SutraAppStore {
         let rootFilter = selectedRootFilterID
         let statusFilter = selectedStatusFilter
         let snapshot = try await db.read { conn in
+            let health = try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
             let roots = try ScanRootRepository.listAll(on: conn)
-            let activeCount = try IndexedFileRepository.count(status: .active, on: conn)
-            let extractedCount = try FileContentRepository.count(on: conn)
-            let queued = try ProcessingJobRepository.count(status: .queued, on: conn)
-            let completed = try ProcessingJobRepository.count(status: .completed, on: conn)
-            let failed = try ProcessingJobRepository.count(status: .failed, on: conn)
-            let skipped = try ProcessingJobRepository.count(status: .skipped, on: conn)
             let issues = try ProcessingJobRepository.listJobs(
                 statuses: [.failed, .retryScheduled, .skipped],
                 limit: 50,
@@ -266,30 +263,19 @@ final class SutraAppStore {
                 on: conn
             )
             let sessions = try ScanSessionRepository.listRecent(limit: 25, on: conn)
-            return (
-                roots,
-                activeCount,
-                extractedCount,
-                queued,
-                completed,
-                failed,
-                skipped,
-                issues,
-                files,
-                sessions
-            )
+            return (health, roots, issues, files, sessions)
         }
 
-        self.roots = snapshot.0
-        self.activeFileCount = snapshot.1
-        self.extractedContentCount = snapshot.2
-        self.queuedJobCount = snapshot.3
-        self.completedJobCount = snapshot.4
-        self.failedJobCount = snapshot.5
-        self.skippedJobCount = snapshot.6
-        self.failedOrSkippedJobs = snapshot.7
-        self.files = snapshot.8
-        self.recentSessions = snapshot.9
+        self.activeFileCount = snapshot.0.activeFileCount
+        self.extractedContentCount = snapshot.0.extractedContentCount
+        self.queuedJobCount = snapshot.0.queuedJobCount
+        self.completedJobCount = snapshot.0.completedJobCount
+        self.failedJobCount = snapshot.0.failedJobCount
+        self.skippedJobCount = snapshot.0.skippedJobCount
+        self.roots = snapshot.1
+        self.failedOrSkippedJobs = snapshot.2
+        self.files = snapshot.3
+        self.recentSessions = snapshot.4
 
         if !searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             await runSearch()
