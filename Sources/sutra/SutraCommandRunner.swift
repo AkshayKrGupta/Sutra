@@ -22,6 +22,34 @@ public struct CLIJSONEnvelope<Payload: Encodable & Sendable>: Encodable, Sendabl
     }
 }
 
+/// Versioned CLI JSON error payload emitted on `stderr` when `--json` fails.
+public struct CLIErrorPayload: Codable, Equatable, Sendable {
+    public let code: String
+    public let exitCode: Int32
+    public let userMessage: String
+    public let diagnosticDetail: String?
+
+    public init(error: SutraError) {
+        self.code = error.code.rawValue
+        self.exitCode = error.exitCode.rawValue
+        self.userMessage = error.userMessage
+        self.diagnosticDetail = error.diagnosticDetail
+    }
+}
+
+/// Versioned CLI JSON error envelope matching `CLIJSONEnvelope` (`schemaVersion = 1`).
+public struct CLIJSONErrorEnvelope: Codable, Equatable, Sendable {
+    public let schemaVersion: Int
+    public let command: String
+    public let error: CLIErrorPayload
+
+    public init(schemaVersion: Int = 1, command: String, error: SutraError) {
+        self.schemaVersion = schemaVersion
+        self.command = command
+        self.error = CLIErrorPayload(error: error)
+    }
+}
+
 /// Versioned diagnostic summary returned by `sutra doctor --json`.
 public struct DoctorReport: Sendable, Codable, Equatable {
     public let productName: String
@@ -33,6 +61,8 @@ public struct DoctorReport: Sendable, Codable, Equatable {
     public let schemaVersion: Int
     public let databaseIntegrityOK: Bool?
     public let scanRootCount: Int
+    public let accessibleRootCount: Int
+    public let inaccessibleRootPaths: [String]
     public let activeFileCount: Int
     public let extractedContentCount: Int
     public let queuedJobCount: Int
@@ -55,6 +85,8 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         schemaVersion: Int,
         databaseIntegrityOK: Bool?,
         scanRootCount: Int,
+        accessibleRootCount: Int = 0,
+        inaccessibleRootPaths: [String] = [],
         activeFileCount: Int,
         extractedContentCount: Int,
         queuedJobCount: Int,
@@ -76,6 +108,8 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         self.schemaVersion = schemaVersion
         self.databaseIntegrityOK = databaseIntegrityOK
         self.scanRootCount = scanRootCount
+        self.accessibleRootCount = accessibleRootCount
+        self.inaccessibleRootPaths = inaccessibleRootPaths
         self.activeFileCount = activeFileCount
         self.extractedContentCount = extractedContentCount
         self.queuedJobCount = queuedJobCount
@@ -206,6 +240,26 @@ public enum SutraCommandRunner {
                 storagePaths: storagePaths,
                 fileManager: fileManager
             )
+        case "pause":
+            return await handlePauseResume(
+                paused: true,
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+        case "resume":
+            return await handlePauseResume(
+                paused: false,
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+        case "config":
+            return await handleConfig(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
         default:
             return CLIRunResult(
                 exitCode: .invalidArguments,
@@ -238,6 +292,8 @@ public enum SutraCommandRunner {
 
         if fileManager.fileExists(atPath: dbPath) {
             let outcome = await withErrorHandling(
+                command: "status",
+                asJSON: wantsJSON,
                 fallbackMessage: "Failed to read runtime status."
             ) {
                 let db = try SutraDatabase(
@@ -300,19 +356,38 @@ public enum SutraCommandRunner {
         var schemaVersion = 0
         var integrityOK: Bool?
         var snapshot: IndexHealthSnapshot?
+        var accessibleRootCount = 0
+        var inaccessibleRootPaths: [String] = []
         let visionAvailable = VisionOCRService.isAvailable()
         let afmStatus = RuntimeCapabilityChecker.appleFoundationModelsStatus()
 
         if dbExists {
             let outcome = await withErrorHandling(
+                command: "doctor",
+                asJSON: wantsJSON,
                 fallbackMessage: "Failed to run database diagnostics."
             ) {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
                 schemaVersion = try await db.currentSchemaVersion()
                 integrityOK = try await db.verifyIntegrity()
-                snapshot = try await db.read { conn in
-                    try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
+                let diagnostics = try await db.read { conn in
+                    let snap = try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
+                    let roots = try ScanRootRepository.listAll(on: conn)
+                    return (snap, roots)
+                }
+                snapshot = diagnostics.0
+                for root in diagnostics.1 {
+                    let rootURL = URL(fileURLWithPath: root.path, isDirectory: true)
+                    let access = ScanRootValidator.assessAccess(
+                        at: rootURL,
+                        fileManager: fileManager
+                    )
+                    if access == .accessible {
+                        accessibleRootCount += 1
+                    } else {
+                        inaccessibleRootPaths.append("\(root.path) (\(access.rawValue))")
+                    }
                 }
                 return nil
             }
@@ -324,10 +399,12 @@ public enum SutraCommandRunner {
         let statusText =
             if !dbExists {
                 "ready-uninitialized"
-            } else if integrityOK == true {
-                "healthy"
-            } else {
+            } else if integrityOK != true {
                 "integrity-warning"
+            } else if !inaccessibleRootPaths.isEmpty {
+                "root-permissions-warning"
+            } else {
+                "healthy"
             }
 
         let report = DoctorReport(
@@ -337,6 +414,8 @@ public enum SutraCommandRunner {
             schemaVersion: schemaVersion,
             databaseIntegrityOK: integrityOK,
             scanRootCount: snapshot?.scanRootCount ?? 0,
+            accessibleRootCount: accessibleRootCount,
+            inaccessibleRootPaths: inaccessibleRootPaths,
             activeFileCount: snapshot?.activeFileCount ?? 0,
             extractedContentCount: snapshot?.extractedContentCount ?? 0,
             queuedJobCount: snapshot?.queuedJobCount ?? 0,
@@ -368,8 +447,10 @@ public enum SutraCommandRunner {
             } else {
                 "missing"
             }
+        let rootSummary =
+            "\(report.scanRootCount) (accessible: \(report.accessibleRootCount), inaccessible: \(report.inaccessibleRootPaths.count))"
 
-        let output = """
+        var output = """
             Sutra Doctor (\(report.buildInfo.milestone))
             - Version: \(report.buildInfo.version) (\(report.buildInfo.architecture))
             - IPC Schema: v\(report.ipcContractVersion)
@@ -379,12 +460,17 @@ public enum SutraCommandRunner {
             - Apple Foundation Models: \(afmStatus.displayDescription)
             - Database Path: \(report.databasePath) (exists: \(report.databaseExists ? "yes" : "no"))
             - Schema Version: v\(report.schemaVersion) (integrity: \(integrityLabel))
-            - Scan Roots: \(report.scanRootCount)
+            - Scan Roots: \(rootSummary)
             - Active Files: \(report.activeFileCount) (extracted records: \(report.extractedContentCount))
             - Jobs: queued=\(report.queuedJobCount), failed=\(report.failedJobCount), skipped=\(report.skippedJobCount)
             - Logs Directory: \(report.logsDirectoryPath)
             - Status: \(report.status)
             """
+        if !report.inaccessibleRootPaths.isEmpty {
+            output +=
+                "\n- Inaccessible Roots:\n  "
+                + report.inaccessibleRootPaths.joined(separator: "\n  ")
+        }
         return CLIRunResult(exitCode: .success, stdout: output + "\n")
     }
 
@@ -420,7 +506,11 @@ public enum SutraCommandRunner {
                 return CLIRunResult(exitCode: .success, stdout: "No folders registered.\n")
             }
 
-            return await runWithDatabaseErrors(fallbackMessage: "Failed to list scan roots.") {
+            return await runWithDatabaseErrors(
+                command: "roots.list",
+                asJSON: wantsJSON,
+                fallbackMessage: "Failed to list scan roots."
+            ) {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
                 let roots = try await db.read { conn in
@@ -448,7 +538,11 @@ public enum SutraCommandRunner {
             }
             let expanded = NSString(string: rawPath).expandingTildeInPath
             let url = URL(fileURLWithPath: expanded, isDirectory: true)
-            return await runWithDatabaseErrors(fallbackMessage: "Failed to add scan root.") {
+            return await runWithDatabaseErrors(
+                command: "roots.add",
+                asJSON: wantsJSON,
+                fallbackMessage: "Failed to add scan root."
+            ) {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
                 let scanner = FolderScanService(database: db, storagePaths: storagePaths)
@@ -469,16 +563,18 @@ public enum SutraCommandRunner {
                     stderr: "Usage: sutra roots remove <root-id-or-path> [--json]\n"
                 )
             }
-            return await runWithDatabaseErrors(fallbackMessage: "Failed to remove scan root.") {
+            return await runWithDatabaseErrors(
+                command: "roots.remove",
+                asJSON: wantsJSON,
+                fallbackMessage: "Failed to remove scan root."
+            ) {
                 let db = try SutraDatabase(
                     databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
                 let targetRoot = try await resolveRoot(identifier: identifier, in: db)
                 guard let targetRoot else {
-                    return failureResult(
-                        for: SutraError(
-                            code: .invalidInput,
-                            userMessage: "No registered root matched '\(identifier)'."
-                        )
+                    throw SutraError(
+                        code: .invalidInput,
+                        userMessage: "No registered root matched '\(identifier)'."
                     )
                 }
                 let scanner = FolderScanService(database: db, storagePaths: storagePaths)
@@ -517,7 +613,11 @@ public enum SutraCommandRunner {
             )
         }
 
-        return await runWithDatabaseErrors(fallbackMessage: "Folder scan failed.") {
+        return await runWithDatabaseErrors(
+            command: "scan",
+            asJSON: wantsJSON,
+            fallbackMessage: "Folder scan failed."
+        ) {
             let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
             let scanner = FolderScanService(database: db, storagePaths: storagePaths)
             let worker = ExtractionJobWorker(database: db)
@@ -541,12 +641,10 @@ public enum SutraCommandRunner {
                 sessions = try await scanner.scanAllActiveRoots(triggerKind: .manual)
                 rootPathLabel = nil
                 guard !sessions.isEmpty else {
-                    return failureResult(
-                        for: SutraError(
-                            code: .indexUnavailable,
-                            userMessage:
-                                "No folders are selected for indexing. Add one with 'sutra roots add <folder>' or pass a folder to 'sutra scan <folder>'."
-                        )
+                    throw SutraError(
+                        code: .indexUnavailable,
+                        userMessage:
+                            "No folders are selected for indexing. Add one with 'sutra roots add <folder>' or pass a folder to 'sutra scan <folder>'."
                     )
                 }
             }
@@ -636,7 +734,11 @@ public enum SutraCommandRunner {
         let resolvedLimit = limit
         let resolvedRootFilter = rootFilter
 
-        return await runWithDatabaseErrors(fallbackMessage: "Failed to query stored files.") {
+        return await runWithDatabaseErrors(
+            command: "files",
+            asJSON: wantsJSON,
+            fallbackMessage: "Failed to query stored files."
+        ) {
             let db = try openExistingReadOnlyDatabase(
                 storagePaths: storagePaths,
                 fileManager: fileManager
@@ -645,11 +747,9 @@ public enum SutraCommandRunner {
             if let resolvedRootFilter {
                 guard let root = try await resolveRoot(identifier: resolvedRootFilter, in: db)
                 else {
-                    return failureResult(
-                        for: SutraError(
-                            code: .invalidInput,
-                            userMessage: "No registered root matched '\(resolvedRootFilter)'."
-                        )
+                    throw SutraError(
+                        code: .invalidInput,
+                        userMessage: "No registered root matched '\(resolvedRootFilter)'."
                     )
                 }
                 resolvedRootID = root.id
@@ -701,17 +801,19 @@ public enum SutraCommandRunner {
             )
         }
 
-        return await runWithDatabaseErrors(fallbackMessage: "Failed to inspect stored file.") {
+        return await runWithDatabaseErrors(
+            command: "inspect",
+            asJSON: wantsJSON,
+            fallbackMessage: "Failed to inspect stored file."
+        ) {
             let db = try openExistingReadOnlyDatabase(
                 storagePaths: storagePaths,
                 fileManager: fileManager
             )
             guard let file = try await resolveIndexedFile(identifier: identifier, in: db) else {
-                return failureResult(
-                    for: SutraError(
-                        code: .invalidInput,
-                        userMessage: "No indexed file matched '\(identifier)'."
-                    )
+                throw SutraError(
+                    code: .invalidInput,
+                    userMessage: "No indexed file matched '\(identifier)'."
                 )
             }
 
@@ -808,7 +910,11 @@ public enum SutraCommandRunner {
         let resolvedLimit = limit
         let resolvedRetry = shouldRetry
 
-        return await runWithDatabaseErrors(fallbackMessage: "Failed to inspect processing queue.") {
+        return await runWithDatabaseErrors(
+            command: "queue",
+            asJSON: wantsJSON,
+            fallbackMessage: "Failed to inspect processing queue."
+        ) {
             let db = try openExistingReadOnlyDatabase(
                 storagePaths: storagePaths,
                 fileManager: fileManager
@@ -963,6 +1069,8 @@ public enum SutraCommandRunner {
         let rawQuery = queryTokens.joined(separator: " ")
 
         return await runWithDatabaseErrors(
+            command: "search",
+            asJSON: wantsJSON,
             fallbackMessage: "Search query failed."
         ) {
             let db = try openExistingReadOnlyDatabase(
@@ -1011,9 +1119,107 @@ public enum SutraCommandRunner {
         }
     }
 
+    // MARK: - pause / resume / config
+
+    private static func handlePauseResume(
+        paused: Bool,
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        let commandName = paused ? "pause" : "resume"
+        let wantsJSON = arguments.contains("--json")
+        let unsupported = arguments.filter { $0 != "--json" }
+        guard unsupported.isEmpty else {
+            return CLIRunResult(
+                exitCode: .invalidArguments,
+                stderr:
+                    "Unsupported option(s) for '\(commandName)': \(unsupported.joined(separator: ", "))\n"
+            )
+        }
+
+        return await runWithDatabaseErrors(
+            command: commandName,
+            asJSON: wantsJSON,
+            fallbackCode: .configurationFailure,
+            fallbackMessage: "Failed to update indexing preference."
+        ) {
+            let store = SutraPreferencesStore(storagePaths: storagePaths)
+            var prefs = try store.load(fileManager: fileManager)
+            prefs.isIndexingPaused = paused
+            try store.save(prefs, fileManager: fileManager)
+
+            if wantsJSON {
+                return encodeJSON(command: commandName, payload: prefs)
+            }
+            return CLIRunResult(
+                exitCode: .success,
+                stdout: paused ? "Automatic indexing paused.\n" : "Automatic indexing resumed.\n"
+            )
+        }
+    }
+
+    private static func handleConfig(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        var wantsJSON = false
+        var resetShortcut = false
+
+        for arg in arguments {
+            switch arg {
+            case "--json":
+                wantsJSON = true
+            case "--reset-shortcut":
+                resetShortcut = true
+            default:
+                return CLIRunResult(
+                    exitCode: .invalidArguments,
+                    stderr: "Unsupported option '\(arg)' for 'config'.\n"
+                )
+            }
+        }
+
+        return await runWithDatabaseErrors(
+            command: "config",
+            asJSON: wantsJSON,
+            fallbackCode: .configurationFailure,
+            fallbackMessage: "Failed to read or update Sutra configuration."
+        ) {
+            let store = SutraPreferencesStore(storagePaths: storagePaths)
+            var prefs = try store.load(fileManager: fileManager)
+            if resetShortcut {
+                prefs.searchShortcut = nil
+                prefs.searchShortcutDescription = nil
+                try store.save(prefs, fileManager: fileManager)
+            }
+
+            if wantsJSON {
+                return encodeJSON(command: "config", payload: prefs)
+            }
+
+            let shortcutLabel =
+                prefs.searchShortcut?.displayString
+                ?? prefs.searchShortcutDescription
+                ?? "none"
+            let output = """
+                Sutra Preferences (\(store.fileURL.path(percentEncoded: false)))
+                - Indexing paused: \(prefs.isIndexingPaused ? "yes" : "no")
+                - Search shortcut: \(shortcutLabel)
+                - On-device AI enabled: \(prefs.isOnDeviceAIEnabled ? "yes" : "no")
+                - Background helper enabled: \(prefs.isBackgroundHelperEnabled ? "yes" : "no")
+                - App lock enabled: \(prefs.isAppLockEnabled ? "yes" : "no")
+                """
+            return CLIRunResult(exitCode: .success, stdout: output + "\n")
+        }
+    }
+
     // MARK: - Helpers
 
     private static func withErrorHandling(
+        command: String? = nil,
+        asJSON: Bool = false,
         fallbackCode: SutraErrorCode = .databaseFailure,
         fallbackMessage: String,
         operation: () async throws -> CLIRunResult?
@@ -1021,31 +1227,42 @@ public enum SutraCommandRunner {
         do {
             return try await operation()
         } catch let error as SutraError {
-            return failureResult(for: error)
+            return failureResult(for: error, command: command, asJSON: asJSON)
         } catch {
             return failureResult(
                 for: SutraError(
                     code: fallbackCode,
                     userMessage: fallbackMessage,
-                    diagnosticDetail: String(describing: error)
-                )
+                    diagnosticDetail: error.localizedDescription
+                ),
+                command: command,
+                asJSON: asJSON
             )
         }
     }
 
     private static func runWithDatabaseErrors(
+        command: String? = nil,
+        asJSON: Bool = false,
         fallbackCode: SutraErrorCode = .databaseFailure,
         fallbackMessage: String,
         operation: () async throws -> CLIRunResult
     ) async -> CLIRunResult {
-        await withErrorHandling(fallbackCode: fallbackCode, fallbackMessage: fallbackMessage) {
+        await withErrorHandling(
+            command: command,
+            asJSON: asJSON,
+            fallbackCode: fallbackCode,
+            fallbackMessage: fallbackMessage
+        ) {
             try await operation()
         }
             ?? failureResult(
                 for: SutraError(
                     code: fallbackCode,
                     userMessage: fallbackMessage
-                )
+                ),
+                command: command,
+                asJSON: asJSON
             )
     }
 
@@ -1072,53 +1289,55 @@ public enum SutraCommandRunner {
         return parsed
     }
 
-    private static func candidatePaths(
-        for identifier: String, isDirectory: Bool
-    ) -> (
-        canonical: String, expanded: String
-    ) {
+    private static func resolveByIDOrPath<Record: Sendable>(
+        identifier: String,
+        isDirectory: Bool,
+        in database: SutraDatabase,
+        byID: @Sendable (UUID, SQLiteConnection) throws -> Record?,
+        byPath: @Sendable (String, SQLiteConnection) throws -> Record?
+    ) async throws -> Record? {
+        if let uuid = UUID(uuidString: identifier) {
+            return try await database.read { conn in
+                try byID(uuid, conn)
+            }
+        }
         let expanded = NSString(string: identifier).expandingTildeInPath
         let canonical = SutraStoragePaths.normalizedPath(
             for: URL(fileURLWithPath: expanded, isDirectory: isDirectory),
             resolvingSymlinks: true
         )
-        return (canonical, expanded)
+        return try await database.read { conn in
+            if let exact = try byPath(canonical, conn) {
+                return exact
+            }
+            return try byPath(expanded, conn)
+        }
     }
 
     private static func resolveRoot(
         identifier: String,
         in database: SutraDatabase
     ) async throws -> ScanRoot? {
-        if let uuid = UUID(uuidString: identifier) {
-            return try await database.read { conn in
-                try ScanRootRepository.find(byID: uuid, on: conn)
-            }
-        }
-        let paths = candidatePaths(for: identifier, isDirectory: true)
-        return try await database.read { conn in
-            if let exact = try ScanRootRepository.find(byPath: paths.canonical, on: conn) {
-                return exact
-            }
-            return try ScanRootRepository.find(byPath: paths.expanded, on: conn)
-        }
+        try await resolveByIDOrPath(
+            identifier: identifier,
+            isDirectory: true,
+            in: database,
+            byID: { id, conn in try ScanRootRepository.find(byID: id, on: conn) },
+            byPath: { path, conn in try ScanRootRepository.find(byPath: path, on: conn) }
+        )
     }
 
     private static func resolveIndexedFile(
         identifier: String,
         in database: SutraDatabase
     ) async throws -> IndexedFile? {
-        if let uuid = UUID(uuidString: identifier) {
-            return try await database.read { conn in
-                try IndexedFileRepository.find(byID: uuid, on: conn)
-            }
-        }
-        let paths = candidatePaths(for: identifier, isDirectory: false)
-        return try await database.read { conn in
-            if let exact = try IndexedFileRepository.find(byPath: paths.canonical, on: conn) {
-                return exact
-            }
-            return try IndexedFileRepository.find(byPath: paths.expanded, on: conn)
-        }
+        try await resolveByIDOrPath(
+            identifier: identifier,
+            isDirectory: false,
+            in: database,
+            byID: { id, conn in try IndexedFileRepository.find(byID: id, on: conn) },
+            byPath: { path, conn in try IndexedFileRepository.find(byPath: path, on: conn) }
+        )
     }
 
     private static func formatSessionSummary(_ session: ScanSession, rootPath: String?) -> String {
@@ -1136,8 +1355,23 @@ public enum SutraCommandRunner {
             """ + "\n"
     }
 
-    private static func failureResult(for error: SutraError) -> CLIRunResult {
-        CLIRunResult(exitCode: error.exitCode, stderr: error.description + "\n")
+    private static func failureResult(
+        for error: SutraError,
+        command: String? = nil,
+        asJSON: Bool = false
+    ) -> CLIRunResult {
+        if asJSON, let command {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let envelope = CLIJSONErrorEnvelope(command: command, error: error)
+            if let data = try? encoder.encode(envelope) {
+                return CLIRunResult(
+                    exitCode: error.exitCode,
+                    stderr: String(decoding: data, as: UTF8.self) + "\n"
+                )
+            }
+        }
+        return CLIRunResult(exitCode: error.exitCode, stderr: error.description + "\n")
     }
 
     private static func encodeJSON<Payload: Encodable & Sendable>(
@@ -1186,6 +1420,10 @@ public enum SutraCommandRunner {
               inspect <file-id|path> [--json]   Inspect extracted content and page/OCR provenance
               queue [--failed] [--retry] [--limit <n>] [--json]
                                                 Inspect or retry extraction/OCR jobs
+              pause [--json]                    Pause automatic indexing in saved preferences
+              resume [--json]                   Resume automatic indexing in saved preferences
+              config [--reset-shortcut] [--json]
+                                                Inspect or update local configuration preferences
               doctor [--json]                   Run local database and diagnostic checks
               version                           Print version information
               help                              Show this help message

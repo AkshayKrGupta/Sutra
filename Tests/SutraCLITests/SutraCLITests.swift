@@ -81,16 +81,55 @@ struct SutraCLITests {
         defer { try? FileManager.default.removeItem(at: base) }
 
         let missingDBResult = await SutraCommandRunner.run(
-            arguments: ["sutra", "search", "invoice"],
+            arguments: ["sutra", "search", "invoice", "--json"],
             storagePaths: paths
         )
         #expect(missingDBResult.exitCode == .indexUnavailable)
+        let errObj =
+            try JSONSerialization.jsonObject(with: Data(missingDBResult.stderr.utf8))
+            as? [String: Any]
+        #expect(errObj?["schemaVersion"] as? Int == 1)
+        #expect(errObj?["command"] as? String == "search")
+        let errPayload = errObj?["error"] as? [String: Any]
+        #expect(errPayload?["code"] as? String == SutraErrorCode.indexUnavailable.rawValue)
 
         let badScopeResult = await SutraCommandRunner.run(
             arguments: ["sutra", "search", "invoice", "--in", "bogus"],
             storagePaths: paths
         )
         #expect(badScopeResult.exitCode == .invalidArguments)
+    }
+
+    @Test("CLI pause, resume, and config persist preferences cleanly")
+    func pauseResumeAndConfigCommands() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let pauseResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "pause", "--json"],
+            storagePaths: paths
+        )
+        #expect(pauseResult.exitCode == .success)
+
+        let configResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "config", "--json"],
+            storagePaths: paths
+        )
+        #expect(configResult.exitCode == .success)
+        let configObj =
+            try JSONSerialization.jsonObject(with: Data(configResult.stdout.utf8)) as? [String: Any]
+        let configData = configObj?["data"] as? [String: Any]
+        #expect(configData?["isIndexingPaused"] as? Bool == true)
+
+        let resumeResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "resume", "--json"],
+            storagePaths: paths
+        )
+        #expect(resumeResult.exitCode == .success)
+        let resumeObj =
+            try JSONSerialization.jsonObject(with: Data(resumeResult.stdout.utf8)) as? [String: Any]
+        let resumeData = resumeObj?["data"] as? [String: Any]
+        #expect(resumeData?["isIndexingPaused"] as? Bool == false)
     }
 
     @Test("CLI rejects full-disk root '/' and supports roots, scan, files, status, and doctor")
@@ -189,6 +228,8 @@ struct SutraCLITests {
         let doctorData = doctorObj?["data"] as? [String: Any]
         #expect(doctorData?["fts5Available"] as? Bool == true)
         #expect(doctorData?["indexedSearchDocumentCount"] as? Int == 2)
+        #expect(doctorData?["accessibleRootCount"] as? Int == 1)
+        #expect((doctorData?["inaccessibleRootPaths"] as? [String])?.isEmpty == true)
 
         // Status reflects persisted counts.
         let statusResult = await SutraCommandRunner.run(
