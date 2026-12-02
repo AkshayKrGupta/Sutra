@@ -188,13 +188,21 @@ final class SearchOverlayController {
         guard let store else { return }
         switch action {
         case .open:
-            store.openFile(path: result.file.path)
-            dismiss()
+            if let error = store.openFile(path: result.file.path) {
+                state.errorMessage = error.userMessage
+            } else {
+                dismiss()
+            }
         case .quickLook:
-            quickLookService.togglePreview(forPath: result.file.path)
+            if let error = quickLookService.togglePreview(forPath: result.file.path) {
+                state.errorMessage = error.userMessage
+            }
         case .revealInFinder:
-            store.revealInFinder(path: result.file.path)
-            dismiss()
+            if let error = store.revealInFinder(path: result.file.path) {
+                state.errorMessage = error.userMessage
+            } else {
+                dismiss()
+            }
         case .copyPath:
             store.copyPathToClipboard(result.file.path)
             state.statusNotice = "Copied path for \(result.file.filename)"

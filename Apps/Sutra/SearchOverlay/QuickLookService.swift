@@ -1,5 +1,6 @@
 import AppKit
 import QuickLookUI
+import SutraCore
 
 /// Coordinates `QLPreviewPanel` for native macOS Quick Look previews from the overlay and main window.
 @MainActor
@@ -11,26 +12,37 @@ final class QuickLookService: NSObject, QLPreviewPanelDataSource, QLPreviewPanel
         QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
     }
 
-    func togglePreview(forPath path: String) {
+    @discardableResult
+    func togglePreview(forPath path: String) -> SutraError? {
         let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
-            return
+            return SutraError(
+                code: .indexUnavailable,
+                userMessage:
+                    "'\(url.lastPathComponent)' could not be found on disk. Scan again to reconcile moved or deleted files."
+            )
         }
 
-        if let panel = QLPreviewPanel.shared() {
-            if panel.isVisible && previewURL == url {
-                panel.orderOut(nil)
-                onVisibilityChanged?(false)
-                return
-            }
-
-            previewURL = url
-            panel.dataSource = self
-            panel.delegate = self
-            panel.reloadData()
-            panel.makeKeyAndOrderFront(nil)
-            onVisibilityChanged?(true)
+        guard let panel = QLPreviewPanel.shared() else {
+            return SutraError(
+                code: .unsupportedOperation,
+                userMessage: "Quick Look preview panel is currently unavailable."
+            )
         }
+
+        if panel.isVisible && previewURL == url {
+            panel.orderOut(nil)
+            onVisibilityChanged?(false)
+            return nil
+        }
+
+        previewURL = url
+        panel.dataSource = self
+        panel.delegate = self
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+        onVisibilityChanged?(true)
+        return nil
     }
 
     func updatePreviewIfVisible(forPath path: String?) {

@@ -119,6 +119,11 @@ swift run sutra queue --failed --retry
 swift run sutra search "invoice" --type pdf
 swift run sutra search "OTP" --in ocr
 swift run sutra search 'quarterly type:pdf after:2026-01-01' --json
+
+# Inspect or toggle saved preferences
+swift run sutra config
+swift run sutra pause
+swift run sutra resume
 ```
 
 Sutra stores its local SQLite WAL database under `~/Library/Application Support/Sutra/database/sutra.sqlite`. Original user files always remain in their original locations.

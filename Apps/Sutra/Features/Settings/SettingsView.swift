@@ -56,12 +56,19 @@ struct SettingsView: View {
                 }
 
                 if let hotKeyError {
-                    Label(hotKeyError, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(hotKeyError, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Text(
+                            "Tip: Shortcuts claimed by macOS (such as Spotlight) cannot be overridden without first changing them in System Settings → Keyboard Shortcuts."
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
                 } else {
                     Text(
-                        "You can always toggle the overlay from Window/Toolbar (`⇧ ⌘ K`) even when no global shortcut is registered."
+                        "You can always toggle the overlay from Window/Toolbar (⇧ ⌘ K) even when no global shortcut is registered."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -106,6 +113,12 @@ struct SettingsView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
+
+            Section("Welcome & Setup") {
+                Button("Show Welcome Guide…") {
+                    store.reopenOnboarding()
+                }
             }
         }
         .formStyle(.grouped)

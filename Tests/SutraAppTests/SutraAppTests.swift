@@ -119,5 +119,21 @@ struct SutraAppTests {
         #expect(store.requestedSidebarSection == .search)
         #expect(store.searchQueryText == "receipt")
         #expect(store.selectedInspection?.summary.id == selectedID)
+
+        // Missing file actions report actionable errors instead of failing silently.
+        let missingPath = folder.appending(path: "deleted.pdf").path(percentEncoded: false)
+        let openError = store.openFile(path: missingPath)
+        #expect(openError?.code == .indexUnavailable)
+        #expect(store.errorMessage?.contains("deleted.pdf") == true)
+
+        let revealError = store.revealInFinder(path: missingPath)
+        #expect(revealError?.code == .indexUnavailable)
+
+        // Onboarding completion & skip persist without blocking relaunch.
+        store.completeOnboarding()
+        let relaunched = SutraAppStore(storagePaths: storage)
+        await relaunched.bootstrap()
+        #expect(relaunched.onboardingState.hasCompletedOnboarding)
+        #expect(!relaunched.isOnboardingPresented)
     }
 }

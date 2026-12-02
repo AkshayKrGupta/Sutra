@@ -104,6 +104,9 @@ struct MainWindowView: View {
         .task {
             await store.bootstrap()
         }
+        .sheet(isPresented: $store.isOnboardingPresented) {
+            OnboardingView(store: store, onSelectShortcut: onUpdateShortcut)
+        }
         .onChange(of: store.requestedSidebarSection) {
             guard let requested = store.requestedSidebarSection else { return }
             selection = requested

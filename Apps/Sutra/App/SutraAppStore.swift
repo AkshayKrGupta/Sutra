@@ -29,6 +29,8 @@ final class SutraAppStore {
     var selectedSearchScope: SearchSourceScope = .all
     var searchResponse: SearchResponse?
     var preferences: SutraPreferences = .default
+    var onboardingState = OnboardingState()
+    var isOnboardingPresented: Bool = false
     var requestedSidebarSection: MainSidebarSection?
     var requestedSearchSelectionID: UUID?
     var isScanning: Bool = false
@@ -37,27 +39,35 @@ final class SutraAppStore {
 
     let storagePaths: SutraStoragePaths
     private let preferencesStore: SutraPreferencesStore
+    private let onboardingStore: SutraOnboardingStore
     private var database: SutraDatabase?
     private let logger = SutraLogger(category: .app)
 
     init(storagePaths: SutraStoragePaths = .standard()) {
         self.storagePaths = storagePaths
         self.preferencesStore = SutraPreferencesStore(storagePaths: storagePaths)
+        self.onboardingStore = SutraOnboardingStore(storagePaths: storagePaths)
         if let saved = try? preferencesStore.load() {
             self.preferences = saved
+        }
+        if let savedOnboarding = try? onboardingStore.load() {
+            self.onboardingState = savedOnboarding
         }
     }
 
     func bootstrap() async {
         reloadPreferences()
+        reloadOnboardingState()
+        if !onboardingState.hasCompletedOnboarding && !onboardingState.wasSkipped {
+            isOnboardingPresented = true
+        }
         do {
             let db = try ensureDatabase()
             try await refresh(using: db)
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
         } catch {
-            errorMessage = "Unable to open local Sutra database."
+            recordError(
+                error, fallbackCode: .databaseFailure,
+                fallbackMessage: "Unable to open local Sutra database.")
         }
     }
 
@@ -130,11 +140,12 @@ final class SutraAppStore {
             }
             selectedInspection = nil
             try await refresh(using: db)
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
         } catch {
-            errorMessage = "Failed to remove folder location."
+            recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Failed to remove folder location."
+            )
         }
     }
 
@@ -151,10 +162,12 @@ final class SutraAppStore {
                     on: conn
                 )
             }
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
         } catch {
-            errorMessage = "Failed to load stored file metadata."
+            recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Failed to load stored file metadata."
+            )
         }
     }
 
@@ -183,13 +196,13 @@ final class SutraAppStore {
             )
             searchResponse = response
             errorMessage = nil
-        } catch let error as SutraError {
-            searchResponse = nil
-            errorMessage = error.userMessage
-            logger.error(error)
         } catch {
             searchResponse = nil
-            errorMessage = "Search failed."
+            recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Search failed."
+            )
         }
     }
 
@@ -214,21 +227,51 @@ final class SutraAppStore {
                 return FileInspectionDetail(summary: summary, content: content, pages: pages)
             }
             selectedInspection = detail
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
         } catch {
-            errorMessage = "Failed to load extracted content."
+            recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Failed to load extracted content."
+            )
         }
     }
 
-    func revealInFinder(path: String) {
+    /// Reveals a file in Finder if still present on disk, returning an actionable error otherwise.
+    @discardableResult
+    func revealInFinder(path: String) -> SutraError? {
         let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+            let error = missingFileError(for: url)
+            recordError(error, fallbackCode: .indexUnavailable, fallbackMessage: error.userMessage)
+            return error
+        }
         NSWorkspace.shared.activateFileViewerSelecting([url])
+        return nil
     }
 
-    func openFile(path: String) {
+    /// Opens a file with its default macOS app, checking disk existence and LaunchServices result.
+    @discardableResult
+    func openFile(path: String) -> SutraError? {
         let url = URL(fileURLWithPath: path)
-        NSWorkspace.shared.open(url)
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+            let error = missingFileError(for: url)
+            recordError(error, fallbackCode: .indexUnavailable, fallbackMessage: error.userMessage)
+            return error
+        }
+        guard NSWorkspace.shared.open(url) else {
+            let error = SutraError(
+                code: .unsupportedOperation,
+                userMessage:
+                    "macOS could not open '\(url.lastPathComponent)'. Verify that a default application is configured for this file type."
+            )
+            recordError(
+                error,
+                fallbackCode: .unsupportedOperation,
+                fallbackMessage: error.userMessage
+            )
+            return error
+        }
+        return nil
     }
 
     func copyPathToClipboard(_ path: String) {
@@ -252,11 +295,12 @@ final class SutraAppStore {
     func reloadPreferences() {
         do {
             preferences = try preferencesStore.load()
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
         } catch {
-            errorMessage = "Failed to load saved preferences."
+            recordError(
+                error,
+                fallbackCode: .configurationFailure,
+                fallbackMessage: "Failed to load saved preferences."
+            )
         }
     }
 
@@ -272,11 +316,55 @@ final class SutraAppStore {
         do {
             try preferencesStore.save(updated)
             errorMessage = nil
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
         } catch {
-            errorMessage = "Failed to save preferences."
+            recordError(
+                error,
+                fallbackCode: .configurationFailure,
+                fallbackMessage: "Failed to save preferences."
+            )
+        }
+    }
+
+    func reloadOnboardingState() {
+        do {
+            onboardingState = try onboardingStore.load()
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .configurationFailure,
+                fallbackMessage: "Failed to load onboarding state."
+            )
+        }
+    }
+
+    func completeOnboarding() {
+        onboardingState.hasCompletedOnboarding = true
+        onboardingState.wasSkipped = false
+        onboardingState.currentStep = .ready
+        isOnboardingPresented = false
+        saveOnboardingState()
+    }
+
+    func skipOnboarding() {
+        onboardingState.wasSkipped = true
+        isOnboardingPresented = false
+        saveOnboardingState()
+    }
+
+    func reopenOnboarding() {
+        onboardingState.currentStep = .welcome
+        isOnboardingPresented = true
+    }
+
+    private func saveOnboardingState() {
+        do {
+            try onboardingStore.save(onboardingState)
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .configurationFailure,
+                fallbackMessage: "Failed to save onboarding state."
+            )
         }
     }
 
@@ -292,11 +380,35 @@ final class SutraAppStore {
             let db = try ensureDatabase()
             try await operation(db)
             try await refresh(using: db)
-        } catch let error as SutraError {
-            errorMessage = error.userMessage
-            logger.error(error)
         } catch {
-            errorMessage = fallbackMessage
+            recordError(error, fallbackCode: .databaseFailure, fallbackMessage: fallbackMessage)
+        }
+    }
+
+    private func missingFileError(for url: URL) -> SutraError {
+        SutraError(
+            code: .indexUnavailable,
+            userMessage:
+                "'\(url.lastPathComponent)' is no longer at that location. Scan again to reconcile moved or deleted files."
+        )
+    }
+
+    private func recordError(
+        _ error: Error,
+        fallbackCode: SutraErrorCode,
+        fallbackMessage: String
+    ) {
+        if let sutraError = error as? SutraError {
+            errorMessage = sutraError.userMessage
+            logger.error(sutraError)
+        } else {
+            let wrapped = SutraError(
+                code: fallbackCode,
+                userMessage: "\(fallbackMessage) (\(error.localizedDescription))",
+                diagnosticDetail: String(describing: error)
+            )
+            errorMessage = wrapped.userMessage
+            logger.error(wrapped)
         }
     }
 
