@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "SutraVision", targets: ["SutraVision"]),
         .library(name: "SutraExtraction", targets: ["SutraExtraction"]),
         .library(name: "SutraProcessing", targets: ["SutraProcessing"]),
+        .library(name: "SutraSearch", targets: ["SutraSearch"]),
         .executable(name: "sutra", targets: ["sutra"]),
         .executable(name: "SutraBackground", targets: ["SutraBackground"]),
     ],
@@ -65,6 +66,11 @@ let package = Package(
             dependencies: ["SutraCore", "SutraPersistence", "SutraExtraction"],
             path: "Packages/SutraProcessing"
         ),
+        .target(
+            name: "SutraSearch",
+            dependencies: ["SutraCore", "SutraPersistence"],
+            path: "Packages/SutraSearch"
+        ),
         .executableTarget(
             name: "sutra",
             dependencies: [
@@ -76,6 +82,7 @@ let package = Package(
                 "SutraVision",
                 "SutraExtraction",
                 "SutraProcessing",
+                "SutraSearch",
             ],
             path: "Sources/sutra"
         ),
@@ -90,6 +97,7 @@ let package = Package(
                 "SutraVision",
                 "SutraExtraction",
                 "SutraProcessing",
+                "SutraSearch",
             ],
             path: "Sources/SutraBackground"
         ),
@@ -144,6 +152,15 @@ let package = Package(
             path: "Tests/SutraProcessingTests"
         ),
         .testTarget(
+            name: "SutraSearchTests",
+            dependencies: [
+                "SutraSearch",
+                "SutraPersistence",
+                "SutraCore",
+            ],
+            path: "Tests/SutraSearchTests"
+        ),
+        .testTarget(
             name: "SutraCLITests",
             dependencies: [
                 "sutra",
@@ -153,6 +170,7 @@ let package = Package(
                 "SutraPersistence",
                 "SutraFileSystem",
                 "SutraProcessing",
+                "SutraSearch",
             ],
             path: "Tests/SutraCLITests"
         ),

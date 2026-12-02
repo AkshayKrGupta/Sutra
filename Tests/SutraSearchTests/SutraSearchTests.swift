@@ -1,0 +1,232 @@
+import Foundation
+import SutraCore
+import SutraPersistence
+import Testing
+
+@testable import SutraSearch
+
+@Suite("SutraSearch Parser, Ranking, and Filter Tests")
+struct SutraSearchTests {
+    private func makeTempDatabaseURL() throws -> (dir: URL, dbURL: URL) {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "SutraSearchTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return (dir, dir.appending(path: "sutra.sqlite", directoryHint: .notDirectory))
+    }
+
+    @Test("Parser extracts terms, quoted phrases, operators, and CLI overrides")
+    func queryParsingAndOverrides() throws {
+        let parsed = try SearchQueryParser.parse(
+            #"quarterly "exact match" type:pdf in:Finance after:2026-01-15 before:2026-03-01 size:>2MB tag:Tax scope:content"#,
+            scopeOverride: .ocr,
+            limit: 25
+        )
+
+        #expect(parsed.terms == ["quarterly"])
+        #expect(parsed.phraseTerms == ["exact match"])
+        #expect(parsed.typeFilter == "pdf")
+        #expect(parsed.folderFilter == "Finance")
+        #expect(parsed.afterDate != nil)
+        #expect(parsed.beforeDate != nil)
+        #expect(parsed.sizeFilter == SearchSizeFilter(comparison: .greaterThan, bytes: 2_000_000))
+        #expect(parsed.tagFilter == "tax")
+        #expect(parsed.sourceScope == .ocr)
+        #expect(parsed.limit == 25)
+
+        let fts = SearchQueryParser.buildFTSMatchExpression(for: parsed)
+        #expect(fts == #"ocr_text : "exact match" AND ocr_text : "quarterly"*"#)
+    }
+
+    @Test("Parser rejects malformed quotes, dates, ranges, sizes, and scopes")
+    func queryValidationErrors() throws {
+        #expect(throws: SutraError.self) {
+            _ = try SearchQueryParser.parse(#""unclosed quote"#)
+        }
+        #expect(throws: SutraError.self) {
+            _ = try SearchQueryParser.parse("after:2026-13-45")
+        }
+        #expect(throws: SutraError.self) {
+            _ = try SearchQueryParser.parse("after:2026-05-01 before:2026-04-01")
+        }
+        #expect(throws: SutraError.self) {
+            _ = try SearchQueryParser.parse("size:>abcMB")
+        }
+        #expect(throws: SutraError.self) {
+            _ = try SearchQueryParser.parse("scope:invalid")
+        }
+    }
+
+    @Test(
+        "FTS5 search ranks filename above body, highlights snippets, and respects OCR/tag/size filters"
+    )
+    func searchRankingFiltersAndProvenance() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/Workspace", displayName: "Workspace")
+
+        let calendar = Calendar(identifier: .gregorian)
+        let janDate = try #require(
+            calendar.date(
+                from: DateComponents(
+                    timeZone: TimeZone(secondsFromGMT: 0), year: 2026, month: 2, day: 10))
+        )
+        let oldDate = try #require(
+            calendar.date(
+                from: DateComponents(
+                    timeZone: TimeZone(secondsFromGMT: 0), year: 2024, month: 1, day: 5))
+        )
+
+        let filenameHit = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "5000:1"),
+            path: "/tmp/Workspace/Finance/invoice-2026.pdf",
+            filename: "invoice-2026.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 5_000,
+            createdAt: nil,
+            modifiedAt: janDate
+        )
+        let bodyHit = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "2000:1"),
+            path: "/tmp/Workspace/Finance/summary.pdf",
+            filename: "summary.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 2_000,
+            createdAt: nil,
+            modifiedAt: janDate
+        )
+        let ocrOnlyHit = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "8000:1"),
+            path: "/tmp/Workspace/Receipts/scan.png",
+            filename: "scan.png",
+            fileExtension: "png",
+            uti: "public.png",
+            sizeBytes: 8_000,
+            createdAt: nil,
+            modifiedAt: oldDate
+        )
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            try IndexedFileRepository.upsert(filenameHit, metadata: nil, on: conn)
+            try IndexedFileRepository.upsert(bodyHit, metadata: nil, on: conn)
+            try IndexedFileRepository.upsert(ocrOnlyHit, metadata: nil, on: conn)
+
+            try SearchIndexRepository.upsertTag(fileID: filenameHit.id, tag: "tax", on: conn)
+
+            try FileContentRepository.upsert(
+                FileContentRecord(
+                    fileID: filenameHit.id,
+                    extractorID: "pdfkit",
+                    extractorVersion: "1.0",
+                    status: .extracted,
+                    fullText: "Acme cloud hosting statement",
+                    pageCount: 1,
+                    characterCount: 28,
+                    fileRevisionToken: "5000:1"
+                ),
+                pages: [
+                    FilePageRecord(
+                        fileID: filenameHit.id,
+                        pageNumber: 1,
+                        label: "Page 1",
+                        sourceKind: .pdfText,
+                        text: "Acme cloud hosting statement"
+                    )
+                ],
+                on: conn
+            )
+
+            try FileContentRepository.upsert(
+                FileContentRecord(
+                    fileID: bodyHit.id,
+                    extractorID: "pdfkit",
+                    extractorVersion: "1.0",
+                    status: .extracted,
+                    fullText: "Monthly invoice reimbursement approved on 2026-02-10",
+                    pageCount: 1,
+                    characterCount: 52,
+                    fileRevisionToken: "2000:1"
+                ),
+                pages: [
+                    FilePageRecord(
+                        fileID: bodyHit.id,
+                        pageNumber: 1,
+                        label: "Page 1",
+                        sourceKind: .pdfText,
+                        text: "Monthly invoice reimbursement approved on 2026-02-10"
+                    )
+                ],
+                on: conn
+            )
+
+            try FileContentRepository.upsert(
+                FileContentRecord(
+                    fileID: ocrOnlyHit.id,
+                    extractorID: "vision-ocr",
+                    extractorVersion: "1.0",
+                    status: .extracted,
+                    fullText: "Security invoice OTP 913244",
+                    pageCount: 1,
+                    characterCount: 27,
+                    fileRevisionToken: "8000:1"
+                ),
+                pages: [
+                    FilePageRecord(
+                        fileID: ocrOnlyHit.id,
+                        pageNumber: 2,
+                        label: "Page 2",
+                        sourceKind: .ocrImage,
+                        text: "Security invoice OTP 913244"
+                    )
+                ],
+                on: conn
+            )
+
+            try SearchIndexRepository.syncFile(fileID: filenameHit.id, on: conn)
+            try SearchIndexRepository.syncFile(fileID: bodyHit.id, on: conn)
+            try SearchIndexRepository.syncFile(fileID: ocrOnlyHit.id, on: conn)
+        }
+
+        let service = SearchService()
+
+        // 1. Filename match ranks ahead of body-only & OCR-only matches.
+        let general = try await service.search(rawQuery: "invoice", in: db)
+        #expect(general.totalMatchedCount == 3)
+        #expect(general.results.first?.file.filename == "invoice-2026.pdf")
+
+        // 2. Scope `.ocr` only returns the OCR-backed scan.png result with Page 2 provenance.
+        let ocrScoped = try await service.search(
+            rawQuery: "invoice",
+            scopeOverride: .ocr,
+            in: db
+        )
+        #expect(ocrScoped.totalMatchedCount == 1)
+        #expect(ocrScoped.results.first?.file.filename == "scan.png")
+        #expect(ocrScoped.results.first?.matchSource == .ocrText)
+        #expect(ocrScoped.results.first?.matchedPageLabel == "Page 2")
+        #expect(ocrScoped.results.first?.snippet?.contains("[invoice]") == true)
+
+        // 3. Combined structured filter (`type:pdf in:Finance after:2026-01-01 size:>3KB tag:tax`)
+        let filtered = try await service.search(
+            rawQuery: "type:pdf in:Finance after:2026-01-01 size:>3KB tag:tax",
+            in: db
+        )
+        #expect(filtered.totalMatchedCount == 1)
+        #expect(filtered.results.first?.file.id == filenameHit.id)
+
+        // 4. Quoted phrase and punctuation-heavy queries do not fail FTS5 syntax.
+        let phrase = try await service.search(rawQuery: #""reimbursement approved""#, in: db)
+        #expect(phrase.totalMatchedCount == 1)
+        #expect(phrase.results.first?.file.filename == "summary.pdf")
+
+        let specialChars = try await service.search(rawQuery: "invoice-2026 C++/test:ok", in: db)
+        #expect(specialChars.totalMatchedCount >= 0)
+    }
+}
