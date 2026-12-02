@@ -246,3 +246,26 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     (`sourceKind`, `recognitionLevel`, `detectedLanguage`, warnings) in
     SQLite schema `v2` (`file_content`, `file_pages`), verifying
     `fileRevisionToken` before committing job results.
+
+## ADR-028 --- M3 unified SQLite FTS5 search index and typed query parser
+
+**Status:** Accepted
+
+-   Maintain a unified SQLite FTS5 virtual table (`search_index_fts` in
+    schema `v3`, using `unicode61 remove_diacritics 2`) indexing
+    filename, extension, path, extracted body text, OCR text, and tags
+    (`file_tags`), kept synchronized transactionally by
+    `SearchIndexRepository` across scans, removals, extractions, and
+    tag writes.
+-   Rank matches with column-weighted BM25 (`filename` > `tags_text` >
+    `file_extension` > `path` > body/OCR) plus exact filename boosts,
+    producing bounded context snippets and page/OCR provenance from
+    `file_pages`.
+-   Parse queries into a typed `SearchQuery` (`SutraSearch.SearchQueryParser`),
+    distinguishing query-level folder scoping (`in:<folder>`) and field
+    scoping (`scope:<all|filename|content|ocr>`) from CLI `--in <scope>`
+    and `--folder <name>` flags, and quote every search token before
+    binding parameterized FTS5 `MATCH` queries (never interpolating raw
+    SQL or raw user FTS5 operators).
+-   Share the same `SearchService` across both `sutra search` CLI and the
+    macOS GUI Search view (`FilesMetadataView`).

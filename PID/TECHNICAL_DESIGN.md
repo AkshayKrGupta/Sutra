@@ -196,7 +196,8 @@ only after measuring quality and validating available APIs.
 ### Query operators
 
 Initial syntax: - `type:pdf` - `in:Downloads` - `after:YYYY-MM-DD` -
-`before:YYYY-MM-DD` - `size:>100MB` - `tag:architecture`
+`before:YYYY-MM-DD` - `size:>100MB` - `tag:architecture` -
+`scope:all|filename|content|ocr` (matching CLI `--in` field scope)
 
 The parser should produce a typed `SearchQuery`/`SearchIntent`, not SQL
 fragments. Validate dates, sizes, types and folder names. Escape and

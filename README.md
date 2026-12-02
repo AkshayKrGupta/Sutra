@@ -3,7 +3,7 @@
 **Connect the dots in your files.**  
 *Local File Intelligence for macOS*
 
-> **Status:** M2 — Extraction and OCR. Blueprint documents live in [`PID/`](PID/README.md).
+> **Status:** M3 — Search and CLI. Blueprint documents live in [`PID/`](PID/README.md).
 
 ## Overview
 
@@ -45,13 +45,13 @@ Sutra never uploads files, calls external AI APIs, requires an account, or colle
 
 ### 1. CLI & Core Modules (Swift Package Manager)
 
-Build all Swift package libraries (`SutraCore`, `SutraConfiguration`, `SutraIPC`, `SutraPersistence`, `SutraFileSystem`, `SutraVision`, `SutraExtraction`, `SutraProcessing`), `sutra`, and `SutraBackground`:
+Build all Swift package libraries (`SutraCore`, `SutraConfiguration`, `SutraIPC`, `SutraPersistence`, `SutraFileSystem`, `SutraVision`, `SutraExtraction`, `SutraProcessing`, `SutraSearch`), `sutra`, and `SutraBackground`:
 
 ```bash
 swift build
 ```
 
-Run the SwiftPM test suite (persistence, migrations, writer lease, file discovery/reconciliation, Vision OCR, document extractors, processing worker, CLI, and architecture boundary tests):
+Run the SwiftPM test suite (persistence, migrations, FTS5 search, writer lease, file discovery/reconciliation, Vision OCR, document extractors, processing worker, CLI, and architecture boundary tests):
 
 ```bash
 swift test
@@ -80,6 +80,11 @@ swift run sutra files --limit 25
 swift run sutra inspect ~/Downloads/sample.pdf
 swift run sutra queue
 swift run sutra queue --failed --retry
+
+# Search indexed filenames, extracted text, OCR text, and tags
+swift run sutra search "invoice" --type pdf
+swift run sutra search "OTP" --in ocr
+swift run sutra search 'quarterly type:pdf after:2026-01-01' --json
 ```
 
 Sutra stores its local SQLite database at `~/Library/Application Support/Sutra/database/sutra.sqlite`. Original user files are never moved or copied into the database.
@@ -156,7 +161,8 @@ Sutra/
 │   ├── SutraFileSystem/       # Scan-root validation, discovery, identity, and reconciliation
 │   ├── SutraVision/           # On-device Apple Vision OCR wrapper
 │   ├── SutraExtraction/       # TXT, MD, RTF, CSV, JSON, PDFKit, bounded OOXML, and image extractors
-│   └── SutraProcessing/       # Bounded-concurrency resumable extraction/OCR job worker
+│   ├── SutraProcessing/       # Bounded-concurrency resumable extraction/OCR job worker
+│   └── SutraSearch/           # Typed search query parser, filters, FTS5/BM25 ranking, snippets
 ├── Tests/                     # Swift Testing suites + module boundary checks
 ├── Distribution/              # Packaging, entitlements, and release notes (M7)
 ├── Documentation/             # ADR process and engineering boundaries
