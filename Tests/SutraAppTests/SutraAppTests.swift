@@ -1,4 +1,8 @@
 import Foundation
+import SutraFileSystem
+import SutraIPC
+import SutraPersistence
+import SutraProcessing
 import Testing
 
 @testable import Sutra
@@ -140,5 +144,100 @@ struct SutraAppTests {
         await relaunched.bootstrap()
         #expect(relaunched.onboardingState.hasCompletedOnboarding)
         #expect(!relaunched.isOnboardingPresented)
+    }
+
+    @Test("App store routes mutations through XPC when a helper server is reachable")
+    @MainActor
+    func storeRoutesViaXPCWhenHelperAvailable() async throws {
+        actor RecordingHelperHandler: IPCRequestHandling {
+            let storage: SutraStoragePaths
+            let db: SutraDatabase
+            private(set) var recordedRequests: [IPCRequest] = []
+
+            init(storage: SutraStoragePaths) throws {
+                self.storage = storage
+                self.db = try SutraDatabase(
+                    databaseURL: storage.databaseFileURL, mode: .readWrite)
+            }
+
+            func handle(_ request: IPCRequest) async -> IPCResponse {
+                recordedRequests.append(request)
+                do {
+                    switch request {
+                    case .getStatus:
+                        let snapshot = try await db.read { conn in
+                            try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
+                        }
+                        return .status(
+                            RuntimeStatusSnapshot(
+                                helperState: .running,
+                                databasePath: storage.databaseFileURL.path(percentEncoded: false),
+                                scanRootCount: snapshot.scanRootCount,
+                                indexedFileCount: snapshot.activeFileCount
+                            )
+                        )
+                    case .addScanRoot(let path):
+                        let scanner = FolderScanService(database: db, storagePaths: storage)
+                        let root = try await scanner.addRoot(
+                            at: URL(fileURLWithPath: path, isDirectory: true))
+                        return .scanRoots([root])
+                    case .startScan(let maybeRootID):
+                        let scanner = FolderScanService(database: db, storagePaths: storage)
+                        let session = try await scanner.scanRoot(
+                            id: try #require(maybeRootID),
+                            triggerKind: .manual
+                        )
+                        _ = try await ExtractionJobWorker(database: db).processPendingJobs()
+                        return .activity([session])
+                    case .pauseProcessing, .resumeProcessing:
+                        return .acknowledged(contractVersion: IPCContractVersion.current)
+                    default:
+                        return .failure(code: .unsupportedOperation, message: "Unsupported")
+                    }
+                } catch {
+                    return .failure(code: .internalFailure, message: error.localizedDescription)
+                }
+            }
+        }
+
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraAppXPCTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("helper mediated invoice".utf8).write(to: folder.appending(path: "invoice.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let handler = try RecordingHelperHandler(storage: storage)
+        let server = SutraXPCServer(anonymousWithHandler: handler)
+        server.resume()
+        defer { server.invalidate() }
+
+        let controller = BackgroundHelperController(
+            client: SutraXPCClient(endpoint: server.endpoint)
+        )
+        let store = SutraAppStore(storagePaths: storage, helperController: controller)
+        await store.refreshHelperStatus()
+        #expect(store.helperStatus.state == .running)
+
+        await store.addAndScanFolder(at: folder)
+        #expect(store.errorMessage == nil)
+        #expect(store.roots.count == 1)
+        #expect(store.activeFileCount == 1)
+
+        await store.setIndexingPaused(true)
+        #expect(store.preferences.isIndexingPaused)
+        await store.setIndexingPaused(false)
+        #expect(!store.preferences.isIndexingPaused)
+
+        let requests = await handler.recordedRequests
+        #expect(requests.contains(.addScanRoot(path: folder.path(percentEncoded: false))))
+        #expect(requests.contains(.pauseProcessing))
+        #expect(requests.contains(.resumeProcessing))
     }
 }

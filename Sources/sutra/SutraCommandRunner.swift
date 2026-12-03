@@ -182,8 +182,13 @@ public enum SutraCommandRunner {
     public static func run(
         arguments: [String],
         storagePaths: SutraStoragePaths = .standard(),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        helperController: BackgroundHelperController? = nil
     ) async -> CLIRunResult {
+        let resolvedHelper = resolveHelperController(
+            provided: helperController,
+            storagePaths: storagePaths
+        )
         let args = Array(arguments.dropFirst())
         guard let command = args.first else {
             return CLIRunResult(exitCode: .success, stdout: helpText())
@@ -204,18 +209,30 @@ public enum SutraCommandRunner {
             return await handleStatus(
                 arguments: rest,
                 storagePaths: storagePaths,
-                fileManager: fileManager
+                fileManager: fileManager,
+                helperController: resolvedHelper
             )
         case "doctor":
             return await handleDoctor(
                 arguments: rest,
                 storagePaths: storagePaths,
-                fileManager: fileManager
+                fileManager: fileManager,
+                helperController: resolvedHelper
             )
         case "roots":
-            return await handleRoots(arguments: rest, storagePaths: storagePaths)
+            return await handleRoots(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager,
+                helperController: resolvedHelper
+            )
         case "scan":
-            return await handleScan(arguments: rest, storagePaths: storagePaths)
+            return await handleScan(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager,
+                helperController: resolvedHelper
+            )
         case "files":
             return await handleFiles(
                 arguments: rest,
@@ -245,14 +262,16 @@ public enum SutraCommandRunner {
                 paused: true,
                 arguments: rest,
                 storagePaths: storagePaths,
-                fileManager: fileManager
+                fileManager: fileManager,
+                helperController: resolvedHelper
             )
         case "resume":
             return await handlePauseResume(
                 paused: false,
                 arguments: rest,
                 storagePaths: storagePaths,
-                fileManager: fileManager
+                fileManager: fileManager,
+                helperController: resolvedHelper
             )
         case "config":
             return await handleConfig(
@@ -269,12 +288,42 @@ public enum SutraCommandRunner {
         }
     }
 
+    private static func resolveHelperController(
+        provided: BackgroundHelperController?,
+        storagePaths: SutraStoragePaths
+    ) -> BackgroundHelperController? {
+        if let provided {
+            return provided
+        }
+        if storagePaths.databaseFileURL == SutraStoragePaths.standard().databaseFileURL {
+            return BackgroundHelperController()
+        }
+        return nil
+    }
+
+    private static func sendWithOptionalHelper(
+        _ request: IPCRequest,
+        controller: BackgroundHelperController?,
+        localFallback: () async throws -> IPCResponse
+    ) async throws -> IPCResponse {
+        if let controller {
+            return try await controller.client.sendWithFallback(
+                request, localFallback: localFallback)
+        }
+        let response = try await localFallback()
+        if case .failure(let code, let message) = response {
+            throw SutraError(code: code, userMessage: message)
+        }
+        return response
+    }
+
     // MARK: - status
 
     private static func handleStatus(
         arguments: [String],
         storagePaths: SutraStoragePaths,
-        fileManager: FileManager
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         let wantsJSON = arguments.contains("--json")
         let unsupported = arguments.filter { $0 != "--json" }
@@ -286,9 +335,38 @@ public enum SutraCommandRunner {
             )
         }
 
+        let helperDetail = await helperController?.currentStatus()
+        if helperDetail?.state == .running,
+            let liveSnapshot = await helperController?.client.probeStatus()
+        {
+            let snapshot = RuntimeStatusSnapshot(
+                buildInfo: .current,
+                helperState: .running,
+                databasePath: liveSnapshot.databasePath,
+                isIndexingPaused: liveSnapshot.isIndexingPaused,
+                scanRootCount: liveSnapshot.scanRootCount,
+                indexedFileCount: liveSnapshot.indexedFileCount
+            )
+            if wantsJSON {
+                return encodeJSON(command: "status", payload: snapshot)
+            }
+            let output = """
+                \(SutraIdentity.productName) \(snapshot.buildInfo.version) [\(snapshot.buildInfo.milestone)]
+                Helper: \(snapshot.helperState.rawValue)
+                Database: \(snapshot.databasePath)
+                Indexing paused: \(snapshot.isIndexingPaused ? "yes" : "no")
+                Scan roots: \(snapshot.scanRootCount)
+                Indexed files: \(snapshot.indexedFileCount)
+                """
+            return CLIRunResult(exitCode: .success, stdout: output + "\n")
+        }
+
         let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
         var rootCount = 0
         var fileCount = 0
+        let prefs =
+            (try? SutraPreferencesStore(storagePaths: storagePaths).load(fileManager: fileManager))
+            ?? .default
 
         if fileManager.fileExists(atPath: dbPath) {
             let outcome = await withErrorHandling(
@@ -314,9 +392,9 @@ public enum SutraCommandRunner {
 
         let snapshot = RuntimeStatusSnapshot(
             buildInfo: .current,
-            helperState: .unavailable,
+            helperState: helperDetail?.state ?? .unavailable,
             databasePath: dbPath,
-            isIndexingPaused: false,
+            isIndexingPaused: prefs.isIndexingPaused,
             scanRootCount: rootCount,
             indexedFileCount: fileCount
         )
@@ -339,7 +417,8 @@ public enum SutraCommandRunner {
     private static func handleDoctor(
         arguments: [String],
         storagePaths: SutraStoragePaths,
-        fileManager: FileManager
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         let wantsJSON = arguments.contains("--json")
         let unsupported = arguments.filter { $0 != "--json" }
@@ -351,6 +430,7 @@ public enum SutraCommandRunner {
             )
         }
 
+        let helperDetail = await helperController?.currentStatus()
         let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
         let dbExists = fileManager.fileExists(atPath: dbPath)
         var schemaVersion = 0
@@ -408,7 +488,7 @@ public enum SutraCommandRunner {
             }
 
         let report = DoctorReport(
-            helperState: .unavailable,
+            helperState: helperDetail?.state ?? .unavailable,
             databasePath: dbPath,
             databaseExists: dbExists,
             schemaVersion: schemaVersion,
@@ -449,12 +529,13 @@ public enum SutraCommandRunner {
             }
         let rootSummary =
             "\(report.scanRootCount) (accessible: \(report.accessibleRootCount), inaccessible: \(report.inaccessibleRootPaths.count))"
+        let helperSuffix = helperDetail.map { " (\($0.statusSummary))" } ?? ""
 
         var output = """
             Sutra Doctor (\(report.buildInfo.milestone))
             - Version: \(report.buildInfo.version) (\(report.buildInfo.architecture))
             - IPC Schema: v\(report.ipcContractVersion)
-            - Helper State: \(report.helperState.rawValue) (M5 integration pending)
+            - Helper State: \(report.helperState.rawValue)\(helperSuffix)
             - Vision OCR: \(report.visionOCRAvailable ? "available" : "unavailable")
             - FTS5 Search: \(fts5Label)
             - Apple Foundation Models: \(afmStatus.displayDescription)
@@ -478,7 +559,9 @@ public enum SutraCommandRunner {
 
     private static func handleRoots(
         arguments: [String],
-        storagePaths: SutraStoragePaths
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         guard let subcommand = arguments.first else {
             return CLIRunResult(
@@ -499,7 +582,7 @@ public enum SutraCommandRunner {
                 )
             }
             let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-            guard FileManager.default.fileExists(atPath: dbPath) else {
+            guard fileManager.fileExists(atPath: dbPath) else {
                 if wantsJSON {
                     return encodeJSON(command: "roots.list", payload: [ScanRoot]())
                 }
@@ -538,15 +621,28 @@ public enum SutraCommandRunner {
             }
             let expanded = NSString(string: rawPath).expandingTildeInPath
             let url = URL(fileURLWithPath: expanded, isDirectory: true)
+            let pathString = url.path(percentEncoded: false)
             return await runWithDatabaseErrors(
                 command: "roots.add",
                 asJSON: wantsJSON,
                 fallbackMessage: "Failed to add scan root."
             ) {
-                let db = try SutraDatabase(
-                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
-                let scanner = FolderScanService(database: db, storagePaths: storagePaths)
-                let root = try await scanner.addRoot(at: url)
+                let response = try await sendWithOptionalHelper(
+                    .addScanRoot(path: pathString),
+                    controller: helperController
+                ) {
+                    let db = try SutraDatabase(
+                        databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                    let scanner = FolderScanService(database: db, storagePaths: storagePaths)
+                    let root = try await scanner.addRoot(at: url)
+                    return .scanRoots([root])
+                }
+                guard case .scanRoots(let roots) = response, let root = roots.first else {
+                    throw SutraError(
+                        code: .internalFailure,
+                        userMessage: "Unexpected helper response while adding scan root."
+                    )
+                }
                 if wantsJSON {
                     return encodeJSON(command: "roots.add", payload: root)
                 }
@@ -568,17 +664,32 @@ public enum SutraCommandRunner {
                 asJSON: wantsJSON,
                 fallbackMessage: "Failed to remove scan root."
             ) {
-                let db = try SutraDatabase(
-                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
-                let targetRoot = try await resolveRoot(identifier: identifier, in: db)
+                let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+                guard fileManager.fileExists(atPath: dbPath) else {
+                    throw SutraError(
+                        code: .invalidInput,
+                        userMessage: "No registered root matched '\(identifier)'."
+                    )
+                }
+                let readOnlyDB = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+                let targetRoot = try await resolveRoot(identifier: identifier, in: readOnlyDB)
                 guard let targetRoot else {
                     throw SutraError(
                         code: .invalidInput,
                         userMessage: "No registered root matched '\(identifier)'."
                     )
                 }
-                let scanner = FolderScanService(database: db, storagePaths: storagePaths)
-                try await scanner.removeRoot(id: targetRoot.id)
+                _ = try await sendWithOptionalHelper(
+                    .removeScanRoot(rootID: targetRoot.id),
+                    controller: helperController
+                ) {
+                    let db = try SutraDatabase(
+                        databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                    let scanner = FolderScanService(database: db, storagePaths: storagePaths)
+                    try await scanner.removeRoot(id: targetRoot.id)
+                    return .acknowledged(contractVersion: IPCContractVersion.current)
+                }
                 if wantsJSON {
                     return encodeJSON(command: "roots.remove", payload: targetRoot)
                 }
@@ -600,7 +711,9 @@ public enum SutraCommandRunner {
 
     private static func handleScan(
         arguments: [String],
-        storagePaths: SutraStoragePaths
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         let wantsJSON = arguments.contains("--json")
         let skipExtraction = arguments.contains("--no-extract")
@@ -618,28 +731,95 @@ public enum SutraCommandRunner {
             asJSON: wantsJSON,
             fallbackMessage: "Folder scan failed."
         ) {
-            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
-            let scanner = FolderScanService(database: db, storagePaths: storagePaths)
-            let worker = ExtractionJobWorker(database: db)
+            if skipExtraction {
+                let db = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                let scanner = FolderScanService(database: db, storagePaths: storagePaths)
+                let sessions: [ScanSession]
+                let rootPathLabel: String?
 
-            let sessions: [ScanSession]
-            let rootPathLabel: String?
-
-            if let target = positional.first {
-                let root: ScanRoot
-                if let existing = try await resolveRoot(identifier: target, in: db) {
-                    root = existing
+                if let target = positional.first {
+                    let root: ScanRoot
+                    if let existing = try await resolveRoot(identifier: target, in: db) {
+                        root = existing
+                    } else {
+                        let expanded = NSString(string: target).expandingTildeInPath
+                        let url = URL(fileURLWithPath: expanded, isDirectory: true)
+                        root = try await scanner.addRoot(at: url)
+                    }
+                    let session = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+                    sessions = [session]
+                    rootPathLabel = root.path
                 } else {
+                    sessions = try await scanner.scanAllActiveRoots(triggerKind: .manual)
+                    rootPathLabel = nil
+                    guard !sessions.isEmpty else {
+                        throw SutraError(
+                            code: .indexUnavailable,
+                            userMessage:
+                                "No folders are selected for indexing. Add one with 'sutra roots add <folder>' or pass a folder to 'sutra scan <folder>'."
+                        )
+                    }
+                }
+
+                if wantsJSON {
+                    return encodeJSON(
+                        command: "scan",
+                        payload: ScanCommandReport(sessions: sessions, extraction: nil)
+                    )
+                }
+                let output = sessions.map { formatSessionSummary($0, rootPath: rootPathLabel) }
+                    .joined()
+                return CLIRunResult(exitCode: .success, stdout: output)
+            }
+
+            var targetRoot: ScanRoot?
+            let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+            if let target = positional.first {
+                if fileManager.fileExists(atPath: dbPath) {
+                    let readOnlyDB = try SutraDatabase(
+                        databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+                    targetRoot = try await resolveRoot(identifier: target, in: readOnlyDB)
+                }
+                if targetRoot == nil {
                     let expanded = NSString(string: target).expandingTildeInPath
                     let url = URL(fileURLWithPath: expanded, isDirectory: true)
-                    root = try await scanner.addRoot(at: url)
+                    let addResp = try await sendWithOptionalHelper(
+                        .addScanRoot(path: url.path(percentEncoded: false)),
+                        controller: helperController
+                    ) {
+                        let db = try SutraDatabase(
+                            databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                        let scanner = FolderScanService(database: db, storagePaths: storagePaths)
+                        let added = try await scanner.addRoot(at: url)
+                        return .scanRoots([added])
+                    }
+                    guard case .scanRoots(let roots) = addResp, let added = roots.first else {
+                        throw SutraError(
+                            code: .internalFailure,
+                            userMessage: "Unexpected helper response while adding folder location."
+                        )
+                    }
+                    targetRoot = added
                 }
-                let session = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
-                sessions = [session]
-                rootPathLabel = root.path
-            } else {
-                sessions = try await scanner.scanAllActiveRoots(triggerKind: .manual)
-                rootPathLabel = nil
+            }
+
+            var extractionSummary: ExtractionBatchSummary?
+            let scanResp = try await sendWithOptionalHelper(
+                .startScan(rootID: targetRoot?.id),
+                controller: helperController
+            ) {
+                let db = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                let scanner = FolderScanService(database: db, storagePaths: storagePaths)
+                let worker = ExtractionJobWorker(database: db)
+
+                let sessions: [ScanSession] =
+                    if let rootID = targetRoot?.id {
+                        [try await scanner.scanRoot(id: rootID, triggerKind: .manual)]
+                    } else {
+                        try await scanner.scanAllActiveRoots(triggerKind: .manual)
+                    }
                 guard !sessions.isEmpty else {
                     throw SutraError(
                         code: .indexUnavailable,
@@ -647,21 +827,31 @@ public enum SutraCommandRunner {
                             "No folders are selected for indexing. Add one with 'sutra roots add <folder>' or pass a folder to 'sutra scan <folder>'."
                     )
                 }
+                extractionSummary = try await worker.processPendingJobs()
+                return .activity(sessions)
             }
 
-            let extractionSummary: ExtractionBatchSummary? =
-                if skipExtraction {
-                    nil
-                } else {
-                    try await worker.processPendingJobs()
-                }
+            guard case .activity(let sessions) = scanResp else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response while running scan."
+                )
+            }
+            guard !sessions.isEmpty else {
+                throw SutraError(
+                    code: .indexUnavailable,
+                    userMessage:
+                        "No folders are selected for indexing. Add one with 'sutra roots add <folder>' or pass a folder to 'sutra scan <folder>'."
+                )
+            }
 
             if wantsJSON {
                 let report = ScanCommandReport(sessions: sessions, extraction: extractionSummary)
                 return encodeJSON(command: "scan", payload: report)
             }
 
-            var output = sessions.map { formatSessionSummary($0, rootPath: rootPathLabel) }.joined()
+            var output = sessions.map { formatSessionSummary($0, rootPath: targetRoot?.path) }
+                .joined()
             if let extractionSummary {
                 output += formatExtractionSummary(extractionSummary)
             }
@@ -1125,7 +1315,8 @@ public enum SutraCommandRunner {
         paused: Bool,
         arguments: [String],
         storagePaths: SutraStoragePaths,
-        fileManager: FileManager
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         let commandName = paused ? "pause" : "resume"
         let wantsJSON = arguments.contains("--json")
@@ -1145,12 +1336,22 @@ public enum SutraCommandRunner {
             fallbackMessage: "Failed to update indexing preference."
         ) {
             let store = SutraPreferencesStore(storagePaths: storagePaths)
-            var prefs = try store.load(fileManager: fileManager)
-            prefs.isIndexingPaused = paused
-            try store.save(prefs, fileManager: fileManager)
+            let request: IPCRequest = paused ? .pauseProcessing : .resumeProcessing
+            _ = try await sendWithOptionalHelper(request, controller: helperController) {
+                var prefs = try store.load(fileManager: fileManager)
+                prefs.isIndexingPaused = paused
+                try store.save(prefs, fileManager: fileManager)
+                return .acknowledged(contractVersion: IPCContractVersion.current)
+            }
+
+            var updated = try store.load(fileManager: fileManager)
+            if updated.isIndexingPaused != paused {
+                updated.isIndexingPaused = paused
+                try store.save(updated, fileManager: fileManager)
+            }
 
             if wantsJSON {
-                return encodeJSON(command: commandName, payload: prefs)
+                return encodeJSON(command: commandName, payload: updated)
             }
             return CLIRunResult(
                 exitCode: .success,

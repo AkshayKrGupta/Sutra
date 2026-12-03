@@ -316,4 +316,92 @@ struct SutraCLITests {
             }
         }
     }
+
+    @Test("CLI routes status, doctor, scan, and pause/resume via XPC when helper is reachable")
+    func cliRoutesThroughXPCHelper() async throws {
+        actor RecordingCLIHelper: IPCRequestHandling {
+            private(set) var recordedRequests: [IPCRequest] = []
+            var paused = false
+            let storagePaths: SutraStoragePaths
+
+            init(storagePaths: SutraStoragePaths) {
+                self.storagePaths = storagePaths
+            }
+
+            func handle(_ request: IPCRequest) async -> IPCResponse {
+                recordedRequests.append(request)
+                switch request {
+                case .getStatus:
+                    return .status(
+                        RuntimeStatusSnapshot(
+                            helperState: .running,
+                            databasePath: storagePaths.databaseFileURL.path(percentEncoded: false),
+                            isIndexingPaused: paused,
+                            scanRootCount: 1,
+                            indexedFileCount: 4
+                        )
+                    )
+                case .pauseProcessing:
+                    paused = true
+                    return .acknowledged(contractVersion: IPCContractVersion.current)
+                case .resumeProcessing:
+                    paused = false
+                    return .acknowledged(contractVersion: IPCContractVersion.current)
+                default:
+                    return .failure(code: .unsupportedOperation, message: "Stub test handler")
+                }
+            }
+        }
+
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let helper = RecordingCLIHelper(storagePaths: paths)
+        let server = SutraXPCServer(anonymousWithHandler: helper)
+        server.resume()
+        defer { server.invalidate() }
+
+        let controller = BackgroundHelperController(
+            client: SutraXPCClient(endpoint: server.endpoint)
+        )
+
+        let statusResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "status", "--json"],
+            storagePaths: paths,
+            helperController: controller
+        )
+        #expect(statusResult.exitCode == .success)
+        let statusEnvelope =
+            try JSONSerialization.jsonObject(with: Data(statusResult.stdout.utf8)) as? [String: Any]
+        let statusData = statusEnvelope?["data"] as? [String: Any]
+        #expect(statusData?["helperState"] as? String == "running")
+        #expect(statusData?["indexedFileCount"] as? Int == 4)
+
+        let doctorResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "doctor"],
+            storagePaths: paths,
+            helperController: controller
+        )
+        #expect(doctorResult.exitCode == .success)
+        #expect(doctorResult.stdout.contains("- Helper State: running (Running in background)"))
+
+        let pauseResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "pause"],
+            storagePaths: paths,
+            helperController: controller
+        )
+        #expect(pauseResult.exitCode == .success)
+
+        let resumeResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "resume"],
+            storagePaths: paths,
+            helperController: controller
+        )
+        #expect(resumeResult.exitCode == .success)
+
+        let recorded = await helper.recordedRequests
+        #expect(recorded.contains(.getStatus))
+        #expect(recorded.contains(.pauseProcessing))
+        #expect(recorded.contains(.resumeProcessing))
+    }
 }

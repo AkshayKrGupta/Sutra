@@ -97,15 +97,59 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Background Helper") {
+                Toggle(
+                    "Keep Sutra Ready in Background",
+                    isOn: Binding(
+                        get: {
+                            store.helperStatus.state != .unavailable
+                                && store.helperStatus.state != .error
+                        },
+                        set: { newValue in
+                            Task { await store.setBackgroundHelperEnabled(newValue) }
+                        }
+                    )
+                )
+                .disabled(store.isUpdatingHelper)
+
+                LabeledContent("Helper Status") {
+                    Text(store.helperStatus.statusSummary)
+                        .foregroundStyle(
+                            store.helperStatus.state == .running
+                                ? Color.green
+                                : (store.helperStatus.requiresSystemSettingsApproval
+                                    ? Color.orange : Color.secondary)
+                        )
+                }
+
+                HStack(spacing: 10) {
+                    if store.helperStatus.requiresSystemSettingsApproval {
+                        Button("Open Login Items Settings…") {
+                            store.openLoginItemsSettings()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+
+                    Button("Refresh Helper Status") {
+                        Task { await store.refreshHelperStatus() }
+                    }
+                    .controlSize(.small)
+                }
+
+                Text(
+                    "Runs SutraBackground as a per-user LaunchAgent to watch chosen folders via FSEvents and coordinate local writes. When disabled, Sutra runs scans directly in-process."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
             Section("Indexing & Privacy") {
                 Toggle(
                     "Pause Automatic Indexing",
                     isOn: Binding(
                         get: { store.preferences.isIndexingPaused },
                         set: { newValue in
-                            var updated = store.preferences
-                            updated.isIndexingPaused = newValue
-                            store.updatePreferences(updated)
+                            Task { await store.setIndexingPaused(newValue) }
                         }
                     )
                 )

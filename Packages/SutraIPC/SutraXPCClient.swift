@@ -33,6 +33,25 @@ public struct SutraXPCClient: Sendable {
         return try await sendRawEnvelopeData(requestData)
     }
 
+    /// Sends a typed `IPCRequest` over XPC when reachable, falling back to a local
+    /// writer-lease operation strictly when the helper service is unavailable (`ADR-012`).
+    public func sendWithFallback(
+        _ request: IPCRequest,
+        localFallback: () async throws -> IPCResponse
+    ) async throws -> IPCResponse {
+        let response: IPCResponse
+        do {
+            response = try await send(request)
+        } catch let error as SutraError where error.code == .ipcUnavailable {
+            response = try await localFallback()
+        }
+
+        if case .failure(let code, let message) = response {
+            throw SutraError(code: code, userMessage: message)
+        }
+        return response
+    }
+
     /// Probes helper reachability cleanly with a short timeout, returning `nil` when unavailable.
     public func probeStatus(timeout: Duration = .milliseconds(450)) async -> RuntimeStatusSnapshot?
     {

@@ -112,5 +112,26 @@ struct SutraIPCTests {
         let missingClient = SutraXPCClient(machServiceName: "dev.sutra.nonexistent.xpc.\(UUID())")
         let probe = await missingClient.probeStatus(timeout: .milliseconds(150))
         #expect(probe == nil)
+
+        // Unreachable helper falls back cleanly, while live helper domain errors propagate without bypassing XPC.
+        var fallbackInvoked = false
+        let fallbackResponse = try await missingClient.sendWithFallback(.pauseProcessing) {
+            fallbackInvoked = true
+            return .acknowledged(contractVersion: IPCContractVersion.current)
+        }
+        #expect(fallbackInvoked)
+        #expect(fallbackResponse == .acknowledged(contractVersion: IPCContractVersion.current))
+
+        var bypassAttempted = false
+        do {
+            _ = try await client.sendWithFallback(.listScanRoots) {
+                bypassAttempted = true
+                return .scanRoots([])
+            }
+            Issue.record("Expected live helper .failure to throw SutraError without falling back")
+        } catch let error as SutraError {
+            #expect(error.code == .unsupportedOperation)
+            #expect(!bypassAttempted)
+        }
     }
 }

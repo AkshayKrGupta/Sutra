@@ -1,11 +1,22 @@
 import AppKit
 import SutraCore
+import SutraIPC
 import SwiftUI
 
 struct OverviewView: View {
     let store: SutraAppStore
     let onNavigate: (MainSidebarSection) -> Void
     let onOpenSearchOverlay: () -> Void
+
+    private var helperBadgeLabel: String {
+        switch store.helperStatus.state {
+        case .running: "Running"
+        case .enabled, .approved: "Enabled"
+        case .registered: "Needs Approval"
+        case .unavailable: "Fallback Mode"
+        case .error: "Unavailable"
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -109,6 +120,32 @@ struct OverviewView: View {
                         )
                         .font(.callout)
                         .foregroundStyle(.secondary)
+
+                        Divider()
+
+                        HStack(alignment: .center, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("Background Helper", systemImage: "bolt.shield")
+                                    .font(.caption.weight(.medium))
+                                Text(store.helperStatus.statusSummary)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if store.helperStatus.requiresSystemSettingsApproval {
+                                Button("Open Login Items…") {
+                                    store.openLoginItemsSettings()
+                                }
+                                .controlSize(.small)
+                            }
+                            SutraBadgePill(
+                                text: helperBadgeLabel,
+                                tint: store.helperStatus.state == .running
+                                    ? .green
+                                    : (store.helperStatus.requiresSystemSettingsApproval
+                                        ? .orange : .secondary)
+                            )
+                        }
 
                         Divider()
 

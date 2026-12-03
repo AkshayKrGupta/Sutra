@@ -88,4 +88,49 @@ struct SutraBackgroundTests {
         server.invalidate()
         await runtime.stop()
     }
+
+    @Test("BackgroundHelperRuntime incrementally indexes new files via live FSEvents")
+    func runtimeFSEventsIncrementalIndexing() async throws {
+        let (base, storage) = try makeSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let folder = base.appending(path: "Watched", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let runtime = BackgroundHelperRuntime(
+            storagePaths: storage,
+            fseventsDebounce: .milliseconds(120)
+        )
+        try await runtime.start()
+
+        let server = SutraXPCServer(anonymousWithHandler: runtime)
+        server.resume()
+        let client = SutraXPCClient(endpoint: server.endpoint)
+        defer {
+            server.invalidate()
+        }
+
+        _ = try await client.send(.addScanRoot(path: folder.path(percentEncoded: false)))
+
+        // Give FSEvents a brief moment to register the stream before writing a new file.
+        try await Task.sleep(for: .milliseconds(200))
+        try Data("live fsevents incremental note".utf8).write(
+            to: folder.appending(path: "live-note.txt")
+        )
+
+        var indexedMatched = false
+        for _ in 0..<25 {
+            let searchResp = try await client.send(
+                .search(SearchQuery(rawQuery: "incremental", terms: ["incremental"]))
+            )
+            if case .searchResults(let result) = searchResp, result.totalMatchedCount == 1 {
+                indexedMatched = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+
+        await runtime.stop()
+        #expect(indexedMatched)
+    }
 }

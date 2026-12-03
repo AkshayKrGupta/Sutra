@@ -4,6 +4,7 @@ import Observation
 import SutraConfiguration
 import SutraCore
 import SutraFileSystem
+import SutraIPC
 import SutraPersistence
 import SutraProcessing
 import SutraSearch
@@ -35,16 +36,26 @@ final class SutraAppStore {
     var requestedSearchSelectionID: UUID?
     var isScanning: Bool = false
     var isSearching: Bool = false
+    var helperStatus = HelperStatusDetail(
+        state: .unavailable,
+        requiresSystemSettingsApproval: false,
+        statusSummary: "Not enabled (foreground fallback active)"
+    )
+    var isUpdatingHelper: Bool = false
     var errorMessage: String?
 
     let storagePaths: SutraStoragePaths
+    let helperController: BackgroundHelperController
     private let preferencesStore: SutraPreferencesStore
     private let onboardingStore: SutraOnboardingStore
-    private var database: SutraDatabase?
     private let logger = SutraLogger(category: .app)
 
-    init(storagePaths: SutraStoragePaths = .standard()) {
+    init(
+        storagePaths: SutraStoragePaths = .standard(),
+        helperController: BackgroundHelperController = BackgroundHelperController()
+    ) {
         self.storagePaths = storagePaths
+        self.helperController = helperController
         self.preferencesStore = SutraPreferencesStore(storagePaths: storagePaths)
         self.onboardingStore = SutraOnboardingStore(storagePaths: storagePaths)
         if let saved = try? preferencesStore.load() {
@@ -62,14 +73,33 @@ final class SutraAppStore {
         if !onboardingState.hasCompletedOnboarding && !onboardingState.wasSkipped {
             isOnboardingPresented = true
         }
+        await refreshHelperStatus()
+        await refreshFromDatabase(fallbackMessage: "Unable to open local Sutra database.")
+    }
+
+    func refreshHelperStatus() async {
+        helperStatus = await helperController.currentStatus()
+    }
+
+    func setBackgroundHelperEnabled(_ enabled: Bool) async {
+        isUpdatingHelper = true
+        errorMessage = nil
+        defer { isUpdatingHelper = false }
+
         do {
-            let db = try ensureDatabase()
-            try await refresh(using: db)
+            helperStatus = try await helperController.setEnabled(enabled)
         } catch {
             recordError(
-                error, fallbackCode: .databaseFailure,
-                fallbackMessage: "Unable to open local Sutra database.")
+                error,
+                fallbackCode: .ipcUnavailable,
+                fallbackMessage: "Failed to update Background Helper registration."
+            )
+            helperStatus = await helperController.currentStatus()
         }
+    }
+
+    func openLoginItemsSettings() {
+        BackgroundHelperController.openLoginItemsSettings()
     }
 
     func chooseAndAddFolder() async {
@@ -90,57 +120,106 @@ final class SutraAppStore {
     }
 
     func addAndScanFolder(at url: URL) async {
+        let storagePaths = self.storagePaths
+        let isPaused = self.preferences.isIndexingPaused
         await performScanningOperation(
             fallbackMessage: "Failed to add or scan the selected folder."
-        ) { db in
-            let service = FolderScanService(database: db, storagePaths: storagePaths)
-            let bookmark = ScanRootValidator.createBookmarkData(for: url)
-            let root = try await service.addRoot(at: url, bookmarkData: bookmark)
-            _ = try await service.scanRoot(id: root.id, triggerKind: .manual)
-            let worker = ExtractionJobWorker(database: db)
-            _ = try await worker.processPendingJobs()
+        ) {
+            let folderPath = url.path(percentEncoded: false)
+            let addResponse = try await helperController.client.sendWithFallback(
+                .addScanRoot(path: folderPath)
+            ) { @Sendable in
+                let root = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                    let service = FolderScanService(database: db, storagePaths: storagePaths)
+                    let bookmark = ScanRootValidator.createBookmarkData(for: url)
+                    return try await service.addRoot(at: url, bookmarkData: bookmark)
+                }
+                return .scanRoots([root])
+            }
+
+            guard case .scanRoots(let addedRoots) = addResponse, let root = addedRoots.first else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response while adding folder location."
+                )
+            }
+
+            let rootID = root.id
+            _ = try await helperController.client.sendWithFallback(.startScan(rootID: rootID)) {
+                @Sendable in
+                try await Self.performLocalScan(
+                    storagePaths: storagePaths,
+                    isIndexingPaused: isPaused,
+                    rootID: rootID
+                )
+            }
         }
     }
 
     func scanRoot(id: UUID) async {
-        await performScanningOperation(fallbackMessage: "Folder scan failed.") { db in
-            let service = FolderScanService(database: db, storagePaths: storagePaths)
-            _ = try await service.scanRoot(id: id, triggerKind: .manual)
-            let worker = ExtractionJobWorker(database: db)
-            _ = try await worker.processPendingJobs()
+        let storagePaths = self.storagePaths
+        let isPaused = self.preferences.isIndexingPaused
+        await performScanningOperation(fallbackMessage: "Folder scan failed.") {
+            _ = try await helperController.client.sendWithFallback(.startScan(rootID: id)) {
+                @Sendable in
+                try await Self.performLocalScan(
+                    storagePaths: storagePaths,
+                    isIndexingPaused: isPaused,
+                    rootID: id
+                )
+            }
         }
     }
 
     func scanAllRoots() async {
-        await performScanningOperation(fallbackMessage: "Scan failed.") { db in
-            let service = FolderScanService(database: db, storagePaths: storagePaths)
-            _ = try await service.scanAllActiveRoots(triggerKind: .manual)
-            let worker = ExtractionJobWorker(database: db)
-            _ = try await worker.processPendingJobs()
+        let storagePaths = self.storagePaths
+        let isPaused = self.preferences.isIndexingPaused
+        await performScanningOperation(fallbackMessage: "Scan failed.") {
+            _ = try await helperController.client.sendWithFallback(.startScan(rootID: nil)) {
+                @Sendable in
+                try await Self.performLocalScan(
+                    storagePaths: storagePaths,
+                    isIndexingPaused: isPaused,
+                    rootID: nil
+                )
+            }
         }
     }
 
     func retryFailedJobs() async {
-        await performScanningOperation(fallbackMessage: "Retry failed.") { db in
-            _ = try await db.write { conn in
-                try ProcessingJobRepository.resetFailedJobs(on: conn)
+        let storagePaths = self.storagePaths
+        await performScanningOperation(fallbackMessage: "Retry failed.") {
+            try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                _ = try await db.write { conn in
+                    try ProcessingJobRepository.resetFailedJobs(on: conn)
+                }
+                let worker = ExtractionJobWorker(database: db)
+                _ = try await worker.processPendingJobs()
             }
-            let worker = ExtractionJobWorker(database: db)
-            _ = try await worker.processPendingJobs()
         }
     }
 
     func removeRoot(id: UUID) async {
+        let storagePaths = self.storagePaths
         errorMessage = nil
         do {
-            let db = try ensureDatabase()
-            let service = FolderScanService(database: db, storagePaths: storagePaths)
-            try await service.removeRoot(id: id)
+            _ = try await helperController.client.sendWithFallback(.removeScanRoot(rootID: id)) {
+                @Sendable in
+                try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                    let service = FolderScanService(database: db, storagePaths: storagePaths)
+                    try await service.removeRoot(id: id)
+                }
+                return .acknowledged(contractVersion: IPCContractVersion.current)
+            }
             if selectedRootFilterID == id {
                 selectedRootFilterID = nil
             }
             selectedInspection = nil
-            try await refresh(using: db)
+            if let db = try openReadOnlyDatabaseIfPresent() {
+                try await refresh(using: db)
+            } else {
+                clearLoadedState()
+            }
         } catch {
             recordError(
                 error,
@@ -152,7 +231,10 @@ final class SutraAppStore {
 
     func reloadFiles() async {
         do {
-            let db = try ensureDatabase()
+            guard let db = try openReadOnlyDatabaseIfPresent() else {
+                files = []
+                return
+            }
             let rootFilter = selectedRootFilterID
             let statusFilter = selectedStatusFilter
             files = try await db.read { conn in
@@ -184,7 +266,16 @@ final class SutraAppStore {
         defer { isSearching = false }
 
         do {
-            let db = try ensureDatabase()
+            guard let db = try openReadOnlyDatabaseIfPresent() else {
+                searchResponse = SearchResponse(
+                    query: try SearchQueryParser.parse(trimmed),
+                    results: [],
+                    totalMatchedCount: 0,
+                    durationMilliseconds: 0
+                )
+                errorMessage = nil
+                return
+            }
             let selectedRootPath = selectedRootFilterID.flatMap { id in
                 roots.first(where: { $0.id == id })?.path
             }
@@ -221,7 +312,10 @@ final class SutraAppStore {
             return
         }
         do {
-            let db = try ensureDatabase()
+            guard let db = try openReadOnlyDatabaseIfPresent() else {
+                selectedInspection = nil
+                return
+            }
             let detail = try await db.read { conn -> FileInspectionDetail in
                 let content = try FileContentRepository.find(fileID: summary.id, on: conn)
                 let pages = try FileContentRepository.listPages(fileID: summary.id, on: conn)
@@ -328,6 +422,31 @@ final class SutraAppStore {
         updatePreferences(next)
     }
 
+    func setIndexingPaused(_ paused: Bool) async {
+        let storagePaths = self.storagePaths
+        var nextPrefs = preferences
+        nextPrefs.isIndexingPaused = paused
+        let updatedSnapshot = nextPrefs
+        errorMessage = nil
+        do {
+            let request: IPCRequest = paused ? .pauseProcessing : .resumeProcessing
+            _ = try await helperController.client.sendWithFallback(request) { @Sendable in
+                try SutraPreferencesStore(storagePaths: storagePaths).save(updatedSnapshot)
+                return .acknowledged(contractVersion: IPCContractVersion.current)
+            }
+            preferences = updatedSnapshot
+            try preferencesStore.save(updatedSnapshot)
+            await refreshFromDatabase(
+                fallbackMessage: "Failed to refresh after updating indexing state.")
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .configurationFailure,
+                fallbackMessage: "Failed to update indexing state."
+            )
+        }
+    }
+
     func updatePreferences(_ updated: SutraPreferences) {
         preferences = updated
         do {
@@ -387,19 +506,69 @@ final class SutraAppStore {
 
     private func performScanningOperation(
         fallbackMessage: String,
-        operation: (SutraDatabase) async throws -> Void
+        operation: () async throws -> Void
     ) async {
         errorMessage = nil
         isScanning = true
         defer { isScanning = false }
 
         do {
-            let db = try ensureDatabase()
-            try await operation(db)
-            try await refresh(using: db)
+            try await operation()
+            if let db = try openReadOnlyDatabaseIfPresent() {
+                try await refresh(using: db)
+            } else {
+                clearLoadedState()
+            }
         } catch {
             recordError(error, fallbackCode: .databaseFailure, fallbackMessage: fallbackMessage)
         }
+    }
+
+    nonisolated private static func performLocalScan(
+        storagePaths: SutraStoragePaths,
+        isIndexingPaused: Bool,
+        rootID: UUID?
+    ) async throws -> IPCResponse {
+        let sessions = try await withWriterDatabase(storagePaths: storagePaths) { db in
+            let service = FolderScanService(database: db, storagePaths: storagePaths)
+            let scanSessions: [ScanSession] =
+                if let rootID {
+                    [try await service.scanRoot(id: rootID, triggerKind: .manual)]
+                } else {
+                    try await service.scanAllActiveRoots(triggerKind: .manual)
+                }
+            if !isIndexingPaused {
+                let worker = ExtractionJobWorker(database: db)
+                _ = try await worker.processPendingJobs()
+            }
+            return scanSessions
+        }
+        return .activity(sessions)
+    }
+
+    private func refreshFromDatabase(fallbackMessage: String) async {
+        do {
+            if let db = try openReadOnlyDatabaseIfPresent() {
+                try await refresh(using: db)
+            } else {
+                clearLoadedState()
+            }
+        } catch {
+            recordError(error, fallbackCode: .databaseFailure, fallbackMessage: fallbackMessage)
+        }
+    }
+
+    private func clearLoadedState() {
+        activeFileCount = 0
+        extractedContentCount = 0
+        queuedJobCount = 0
+        completedJobCount = 0
+        failedJobCount = 0
+        skippedJobCount = 0
+        roots = []
+        failedOrSkippedJobs = []
+        files = []
+        recentSessions = []
     }
 
     private func missingFileError(for url: URL) -> SutraError {
@@ -429,13 +598,20 @@ final class SutraAppStore {
         }
     }
 
-    private func ensureDatabase() throws -> SutraDatabase {
-        if let database {
-            return database
+    private func openReadOnlyDatabaseIfPresent() throws -> SutraDatabase? {
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: dbPath) else {
+            return nil
         }
+        return try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+    }
+
+    nonisolated private static func withWriterDatabase<T>(
+        storagePaths: SutraStoragePaths,
+        _ body: @Sendable (SutraDatabase) async throws -> T
+    ) async throws -> T {
         let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
-        self.database = db
-        return db
+        return try await body(db)
     }
 
     private func refresh(using db: SutraDatabase) async throws {
