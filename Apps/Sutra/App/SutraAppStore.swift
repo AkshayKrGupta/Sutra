@@ -53,6 +53,7 @@ final class SutraAppStore {
         if let savedOnboarding = try? onboardingStore.load() {
             self.onboardingState = savedOnboarding
         }
+        applyAppAppearance(preferences.appearanceMode)
     }
 
     func bootstrap() async {
@@ -295,6 +296,7 @@ final class SutraAppStore {
     func reloadPreferences() {
         do {
             preferences = try preferencesStore.load()
+            applyAppAppearance(preferences.appearanceMode)
         } catch {
             recordError(
                 error,
@@ -302,6 +304,21 @@ final class SutraAppStore {
                 fallbackMessage: "Failed to load saved preferences."
             )
         }
+    }
+
+    func updateAppearanceMode(_ mode: AppAppearanceMode) {
+        var next = preferences
+        next.appearanceMode = mode
+        updatePreferences(next)
+        applyAppAppearance(mode)
+    }
+
+    func cycleAppearanceMode() {
+        updateAppearanceMode(preferences.appearanceMode.nextMode)
+    }
+
+    func applyAppAppearance(_ mode: AppAppearanceMode) {
+        NSApp?.appearance = mode.nsAppearance
     }
 
     func updateSearchShortcut(_ shortcut: SearchShortcut?) {

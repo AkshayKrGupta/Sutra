@@ -29,11 +29,17 @@ struct FilesMetadataView: View {
                 FileDetailPane(
                     summary: selected,
                     inspection: store.selectedInspection,
+                    onOpenFile: {
+                        store.openFile(path: selected.file.path)
+                    },
                     onRevealInFinder: {
                         store.revealInFinder(path: selected.file.path)
+                    },
+                    onCopyPath: {
+                        store.copyPathToClipboard(selected.file.path)
                     }
                 )
-                .frame(minWidth: 280, idealWidth: 360)
+                .frame(minWidth: 300, idealWidth: 380)
             } else {
                 ContentUnavailableView(
                     "Select a File",
@@ -175,7 +181,7 @@ struct FilesMetadataView: View {
                         file: hit.file,
                         snippet: hit.snippet,
                         matchBadge: SearchMatchFormatting.matchBadgeText(for: hit),
-                        symbolName: SearchMatchFormatting.statusSymbolName(for: hit.file.status)
+                        symbolName: SearchMatchFormatting.fileSymbolName(for: hit.file)
                     )
                     .tag(hit.file.id)
                 }
@@ -194,7 +200,7 @@ struct FilesMetadataView: View {
                     file: summary.file,
                     snippet: nil,
                     matchBadge: nil,
-                    symbolName: SearchMatchFormatting.statusSymbolName(for: summary.file.status)
+                    symbolName: SearchMatchFormatting.fileSymbolName(for: summary.file)
                 )
                 .tag(summary.id)
             }
@@ -205,13 +211,20 @@ struct FilesMetadataView: View {
 private struct FileDetailPane: View {
     let summary: IndexedFileSummary
     let inspection: FileInspectionDetail?
+    let onOpenFile: () -> Void
     let onRevealInFinder: () -> Void
+    let onCopyPath: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: SearchMatchFormatting.fileSymbolName(for: summary.file))
+                        .font(.title2)
+                        .foregroundStyle(SutraTheme.copperAccent)
+                        .frame(width: 28)
+
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(summary.file.filename)
                             .font(.title3.weight(.semibold))
                         Text(summary.metadata?.localizedKind ?? summary.file.uti)
@@ -219,8 +232,15 @@ private struct FileDetailPane: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Reveal in Finder", action: onRevealInFinder)
                 }
+
+                HStack(spacing: 8) {
+                    Button("Open", action: onOpenFile)
+                        .buttonStyle(.borderedProminent)
+                    Button("Reveal in Finder", action: onRevealInFinder)
+                    Button("Copy Path", action: onCopyPath)
+                }
+                .controlSize(.small)
 
                 Divider()
 

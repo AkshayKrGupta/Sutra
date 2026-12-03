@@ -3,7 +3,7 @@ import SutraConfiguration
 import SutraCore
 import SwiftUI
 
-/// Native Settings view covering global shortcut selection, index scope controls, and AI status (`ADR-008`, `ADR-009`).
+/// Native Settings view covering appearance, global shortcut selection, index scope controls, and AI status (`ADR-008`, `ADR-009`).
 struct SettingsView: View {
     @Bindable var store: SutraAppStore
     let hotKeyError: String?
@@ -14,6 +14,28 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker(
+                    "Theme",
+                    selection: Binding(
+                        get: { store.preferences.appearanceMode },
+                        set: { store.updateAppearanceMode($0) }
+                    )
+                ) {
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        Label(mode.displayName, systemImage: mode.symbolName)
+                            .tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Text(
+                    "Applies across both the management window and the floating search overlay. System follows your macOS appearance setting."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
             Section("Floating Search Shortcut") {
                 HStack {
                     Text("Current Global Shortcut")
@@ -119,6 +141,23 @@ struct SettingsView: View {
                 Button("Show Welcome Guide…") {
                     store.reopenOnboarding()
                 }
+            }
+
+            Section("About Sutra") {
+                HStack(spacing: 12) {
+                    SutraWordmarkView(style: .compact)
+                    Spacer()
+                    Text("v\(SutraIdentity.version)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+
+                Text(
+                    "Offline-first local file intelligence for Apple Silicon Macs. Zero cloud uploads, accounts, or telemetry."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

@@ -6,6 +6,7 @@ import Foundation
 /// while legal/domain clearance remains outstanding.
 public enum SutraIdentity: Sendable {
     public static let productName = "Sutra"
+    public static let devanagariName = "सूत्र"
     public static let tagline = "Connect the dots in your files."
     public static let categoryDescriptor = "Local File Intelligence for macOS"
     public static let cliCommand = "sutra"

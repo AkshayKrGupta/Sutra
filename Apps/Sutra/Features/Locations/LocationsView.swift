@@ -33,6 +33,9 @@ struct LocationsView: View {
                                     await store.scanRoot(id: root.id)
                                 }
                             },
+                            onRevealInFinder: {
+                                store.revealInFinder(path: root.path)
+                            },
                             onRemove: {
                                 rootPendingRemoval = root
                             }
@@ -44,6 +47,12 @@ struct LocationsView: View {
         .navigationTitle("Locations")
         .toolbar {
             ToolbarItemGroup {
+                if store.isScanning {
+                    ProgressView()
+                        .controlSize(.small)
+                        .help("Scanning folders…")
+                }
+
                 Button {
                     Task {
                         await store.scanAllRoots()
@@ -89,42 +98,50 @@ private struct LocationRowView: View {
     let root: ScanRoot
     let isScanning: Bool
     let onScanNow: () -> Void
+    let onRevealInFinder: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "folder")
+            Image(systemName: "folder.fill")
                 .font(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(
+                    root.accessStatus == .accessible ? SutraTheme.copperAccent : Color.orange
+                )
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(root.displayName)
-                    .font(.headline)
+                HStack(spacing: 8) {
+                    Text(root.displayName)
+                        .font(.headline)
+
+                    SutraBadgePill(
+                        text: statusLabel(for: root.accessStatus),
+                        symbolName: statusSymbol(for: root.accessStatus),
+                        tint: root.accessStatus == .accessible ? .secondary : .orange
+                    )
+                }
+
                 Text(root.path)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                HStack(spacing: 12) {
-                    Label(
-                        statusLabel(for: root.accessStatus),
-                        systemImage: statusSymbol(for: root.accessStatus)
+
+                if let lastScanned = root.lastScannedAt {
+                    Text(
+                        "Last checked \(lastScanned.formatted(date: .abbreviated, time: .shortened))"
                     )
                     .font(.caption)
-                    .foregroundStyle(
-                        root.accessStatus == .accessible ? Color.secondary : Color.orange
-                    )
-
-                    if let lastScanned = root.lastScannedAt {
-                        Text(
-                            "Last checked \(lastScanned.formatted(date: .abbreviated, time: .shortened))"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
+                    .foregroundStyle(.tertiary)
                 }
             }
 
             Spacer()
+
+            Button(action: onRevealInFinder) {
+                Image(systemName: "arrow.up.forward.square")
+            }
+            .help("Reveal folder in Finder")
+            .accessibilityLabel("Reveal \(root.displayName) in Finder")
 
             Button("Scan Now", action: onScanNow)
                 .disabled(isScanning)
@@ -135,7 +152,7 @@ private struct LocationRowView: View {
             .help("Remove folder location from Sutra")
             .accessibilityLabel("Remove \(root.displayName)")
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
     }
 
     private func statusLabel(for status: RootAccessStatus) -> String {

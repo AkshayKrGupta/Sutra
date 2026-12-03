@@ -1,5 +1,38 @@
 import Foundation
 
+/// Preferred appearance mode for the Sutra macOS GUI and floating search overlay.
+public enum AppAppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var id: String {
+        return rawValue
+    }
+
+    public var displayName: String {
+        switch self {
+        case .system:
+            return "System"
+        case .light:
+            return "Light"
+        case .dark:
+            return "Dark"
+        }
+    }
+
+    public var nextMode: AppAppearanceMode {
+        switch self {
+        case .system:
+            return .light
+        case .light:
+            return .dark
+        case .dark:
+            return .system
+        }
+    }
+}
+
 /// User-facing application preferences with privacy-first, non-blocking defaults.
 public struct SutraPreferences: Sendable, Codable, Equatable {
     public var isIndexingPaused: Bool
@@ -7,6 +40,7 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
     public var isOnDeviceAIEnabled: Bool
     public var isAppLockEnabled: Bool
     public var allowBackgroundIndexingWhileLocked: Bool
+    public var appearanceMode: AppAppearanceMode
     public var searchShortcutDescription: String?
     public var searchShortcut: SearchShortcut?
 
@@ -16,6 +50,7 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
         isOnDeviceAIEnabled: Bool = false,
         isAppLockEnabled: Bool = false,
         allowBackgroundIndexingWhileLocked: Bool = true,
+        appearanceMode: AppAppearanceMode = .system,
         searchShortcutDescription: String? = nil,
         searchShortcut: SearchShortcut? = nil
     ) {
@@ -24,8 +59,32 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
         self.isOnDeviceAIEnabled = isOnDeviceAIEnabled
         self.isAppLockEnabled = isAppLockEnabled
         self.allowBackgroundIndexingWhileLocked = allowBackgroundIndexingWhileLocked
+        self.appearanceMode = appearanceMode
         self.searchShortcut = searchShortcut
         self.searchShortcutDescription = searchShortcutDescription ?? searchShortcut?.displayString
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.isIndexingPaused =
+            try container.decodeIfPresent(Bool.self, forKey: .isIndexingPaused) ?? false
+        self.isBackgroundHelperEnabled =
+            try container.decodeIfPresent(Bool.self, forKey: .isBackgroundHelperEnabled) ?? false
+        self.isOnDeviceAIEnabled =
+            try container.decodeIfPresent(Bool.self, forKey: .isOnDeviceAIEnabled) ?? false
+        self.isAppLockEnabled =
+            try container.decodeIfPresent(Bool.self, forKey: .isAppLockEnabled) ?? false
+        self.allowBackgroundIndexingWhileLocked =
+            try container.decodeIfPresent(Bool.self, forKey: .allowBackgroundIndexingWhileLocked)
+            ?? true
+        self.appearanceMode =
+            try container.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode)
+            ?? .system
+        self.searchShortcut = try container.decodeIfPresent(
+            SearchShortcut.self, forKey: .searchShortcut)
+        self.searchShortcutDescription =
+            try container.decodeIfPresent(String.self, forKey: .searchShortcutDescription)
+            ?? searchShortcut?.displayString
     }
 
     public static let `default` = SutraPreferences()

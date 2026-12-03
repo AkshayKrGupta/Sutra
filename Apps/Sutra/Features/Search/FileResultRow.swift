@@ -28,6 +28,28 @@ enum SearchMatchFormatting {
             return "lock.circle"
         }
     }
+
+    static func fileSymbolName(for file: IndexedFile) -> String {
+        guard file.status == .active else {
+            return statusSymbolName(for: file.status)
+        }
+        switch file.fileExtension.lowercased() {
+        case "pdf":
+            return "doc.richtext"
+        case "png", "jpg", "jpeg", "heic", "tiff", "tif", "gif", "webp":
+            return "photo"
+        case "csv", "xlsx", "xls":
+            return "tablecells"
+        case "pptx", "ppt", "key":
+            return "rectangle.on.rectangle"
+        case "md", "txt", "rtf", "docx", "doc":
+            return "doc.text"
+        case "json", "swift", "py", "ts", "js":
+            return "curlybraces"
+        default:
+            return "doc"
+        }
+    }
 }
 
 /// Reusable result row shared by both `FilesMetadataView` and `SearchOverlayView`.
@@ -39,9 +61,11 @@ struct FileResultRow: View {
     var showSize: Bool = true
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbolName)
-                .foregroundStyle(file.status == .active ? Color.secondary : Color.orange)
+                .font(.callout)
+                .foregroundStyle(file.status == .active ? SutraTheme.slateInk : Color.orange)
+                .frame(width: 18)
                 .padding(.top, 2)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -52,9 +76,10 @@ struct FileResultRow: View {
                     if let matchBadge {
                         Text(matchBadge)
                             .font(.caption2.weight(.medium))
+                            .foregroundStyle(SutraTheme.copperAccent)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
+                            .background(SutraTheme.copperAccent.opacity(0.12), in: Capsule())
                     }
                 }
 
@@ -82,6 +107,7 @@ struct FileResultRow: View {
                     )
                 )
                 .font(.caption)
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
             }
         }

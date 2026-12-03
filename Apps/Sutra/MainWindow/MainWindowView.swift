@@ -51,14 +51,22 @@ struct MainWindowView: View {
                     .tag(section)
             }
             .navigationTitle(SutraIdentity.productName)
+            .navigationSplitViewColumnWidth(min: 205, ideal: 225, max: 280)
+            .safeAreaInset(edge: .bottom) {
+                sidebarBrandFooter
+            }
         } detail: {
             let active = selection ?? .overview
             Group {
                 switch active {
                 case .overview:
-                    OverviewView(store: store) { destination in
-                        selection = destination
-                    }
+                    OverviewView(
+                        store: store,
+                        onNavigate: { destination in
+                            selection = destination
+                        },
+                        onOpenSearchOverlay: onOpenSearchOverlay
+                    )
                 case .search:
                     FilesMetadataView(store: store)
                 case .locations:
@@ -72,20 +80,44 @@ struct MainWindowView: View {
                         onUpdateShortcut: onUpdateShortcut
                     )
                 case .organizer, .duplicates:
-                    ContentUnavailableView {
-                        Label(active.rawValue, systemImage: active.symbolName)
-                    } description: {
-                        Text(
-                            "\(active.rawValue) is scheduled for an upcoming milestone. Use Locations and Search to add folders and inspect stored metadata."
-                        )
-                    } actions: {
-                        Button("Open Search Overlay") {
-                            onOpenSearchOverlay()
-                        }
-                    }
+                    plannedMilestoneView(for: active)
                 }
             }
-            .frame(minWidth: 580, minHeight: 420)
+            .frame(minWidth: 620, minHeight: 460)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        onOpenSearchOverlay()
+                    } label: {
+                        Label("Search Overlay", systemImage: "magnifyingglass")
+                    }
+                    .help(
+                        "Open floating search overlay (\(store.preferences.searchShortcut?.displayString ?? "⇧⌘K"))"
+                    )
+
+                    Menu {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Button {
+                                store.updateAppearanceMode(mode)
+                            } label: {
+                                if store.preferences.appearanceMode == mode {
+                                    Label(mode.displayName, systemImage: "checkmark")
+                                } else {
+                                    Label(mode.displayName, systemImage: mode.symbolName)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(
+                            "Appearance: \(store.preferences.appearanceMode.displayName)",
+                            systemImage: store.preferences.appearanceMode.symbolName
+                        )
+                    }
+                    .help(
+                        "Switch appearance (Current: \(store.preferences.appearanceMode.displayName))"
+                    )
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 if let errorMessage = store.errorMessage {
                     HStack {
@@ -101,16 +133,75 @@ struct MainWindowView: View {
                 }
             }
         }
+        .preferredColorScheme(store.preferences.appearanceMode.swiftUIColorScheme)
         .task {
             await store.bootstrap()
         }
         .sheet(isPresented: $store.isOnboardingPresented) {
             OnboardingView(store: store, onSelectShortcut: onUpdateShortcut)
+                .preferredColorScheme(store.preferences.appearanceMode.swiftUIColorScheme)
         }
         .onChange(of: store.requestedSidebarSection) {
             guard let requested = store.requestedSidebarSection else { return }
             selection = requested
             store.requestedSidebarSection = nil
+        }
+    }
+
+    private var sidebarBrandFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            HStack(spacing: 6) {
+                SutraWordmarkView(style: .sidebar, showTagline: false)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                if store.isScanning {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text("\(store.activeFileCount)")
+                        .font(.caption2.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                        .help("\(store.activeFileCount) prepared files")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+        }
+        .background(.bar)
+    }
+
+    private func plannedMilestoneView(for section: MainSidebarSection) -> some View {
+        ContentUnavailableView {
+            Label(section.rawValue, systemImage: section.symbolName)
+        } description: {
+            VStack(spacing: 8) {
+                SutraBadgePill(
+                    text: "Scheduled Milestone",
+                    symbolName: "clock",
+                    tint: SutraTheme.copperAccent
+                )
+                Text(
+                    "\(section.rawValue) is planned for an upcoming milestone with review-first controls. Use Locations and Search now to index folders and inspect local metadata."
+                )
+            }
+        } actions: {
+            HStack(spacing: 10) {
+                Button("Open Search Overlay") {
+                    onOpenSearchOverlay()
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button("Go to Locations") {
+                    selection = .locations
+                }
+            }
         }
     }
 }

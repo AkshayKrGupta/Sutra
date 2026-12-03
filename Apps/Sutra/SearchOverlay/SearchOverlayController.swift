@@ -86,6 +86,8 @@ final class SearchOverlayController {
         created.level = .floating
         created.titleVisibility = .hidden
         created.titlebarAppearsTransparent = true
+        created.isOpaque = false
+        created.backgroundColor = .clear
         created.isMovableByWindowBackground = true
         created.hidesOnDeactivate = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -119,11 +121,13 @@ final class SearchOverlayController {
     }
 
     private func makeRootView() -> AnyView {
-        AnyView(
+        let appearanceMode = store?.preferences.appearanceMode ?? .system
+        return AnyView(
             SearchOverlayView(
                 state: state,
                 focusRequestToken: focusRequestToken,
                 shortcutHint: store?.preferences.searchShortcut?.displayString,
+                appearanceMode: appearanceMode,
                 onDismiss: { [weak self] in
                     self?.dismiss()
                 },
@@ -137,6 +141,7 @@ final class SearchOverlayController {
                     self?.navigateMainWindow(to: .locations)
                 }
             )
+            .preferredColorScheme(appearanceMode.swiftUIColorScheme)
         )
     }
 
@@ -237,6 +242,10 @@ final class SearchOverlayController {
             navigateMainWindow(to: .activity)
         case .openSettings:
             navigateMainWindow(to: .settings)
+        case .toggleAppearance:
+            store.cycleAppearanceMode()
+            refreshPanelContent()
+            state.statusNotice = "Appearance: \(store.preferences.appearanceMode.displayName)"
         case .scanAllLocations:
             dismiss()
             Task { @MainActor in

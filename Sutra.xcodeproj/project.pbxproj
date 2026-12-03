@@ -33,6 +33,8 @@
 		AA0000010000000000000024 /* SearchOverlayState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000019 /* SearchOverlayState.swift */; };
 		AA0000010000000000000025 /* SearchOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000020 /* SearchOverlayView.swift */; };
 		AA0000010000000000000026 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000021 /* OnboardingView.swift */; };
+		AA0000010000000000000027 /* SutraTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000022 /* SutraTheme.swift */; };
+		AA0000010000000000000028 /* SutraBrandComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000023 /* SutraBrandComponents.swift */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
 		AA0000020000000000000003 /* SutraConfiguration in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000002 /* SutraConfiguration */; };
@@ -116,6 +118,8 @@
 		BB0000010000000000000019 /* SearchOverlayState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchOverlayState.swift; sourceTree = "<group>"; };
 		BB0000010000000000000020 /* SearchOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchOverlayView.swift; sourceTree = "<group>"; };
 		BB0000010000000000000021 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000022 /* SutraTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraTheme.swift; sourceTree = "<group>"; };
+		BB0000010000000000000023 /* SutraBrandComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraBrandComponents.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -211,6 +215,7 @@
 				GG0000010000000000000003 /* App */,
 				GG0000010000000000000004 /* MainWindow */,
 				GG0000010000000000000005 /* SearchOverlay */,
+				GG0000010000000000000014 /* Theme */,
 				GG0000010000000000000007 /* Features */,
 				GG0000010000000000000006 /* Resources */,
 			);
@@ -286,6 +291,15 @@
 				BB0000010000000000000021 /* OnboardingView.swift */,
 			);
 			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000014 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000022 /* SutraTheme.swift */,
+				BB0000010000000000000023 /* SutraBrandComponents.swift */,
+			);
+			path = Theme;
 			sourceTree = "<group>";
 		};
 		GG0000010000000000000004 /* MainWindow */ = {
@@ -562,6 +576,8 @@
 				AA0000010000000000000024 /* SearchOverlayState.swift in Sources */,
 				AA0000010000000000000025 /* SearchOverlayView.swift in Sources */,
 				AA0000010000000000000026 /* OnboardingView.swift in Sources */,
+				AA0000010000000000000027 /* SutraTheme.swift in Sources */,
+				AA0000010000000000000028 /* SutraBrandComponents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

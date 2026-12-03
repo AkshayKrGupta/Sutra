@@ -87,10 +87,15 @@ struct SutraAppTests {
         let store = SutraAppStore(storagePaths: storage)
         await store.addAndScanFolder(at: folder)
 
-        // Shortcut preferences persist via store.
+        // Shortcut and appearance preferences persist via store.
         store.updateSearchShortcut(.optionSpace)
+        store.updateAppearanceMode(.dark)
         let reloadedStore = SutraAppStore(storagePaths: storage)
         #expect(reloadedStore.preferences.searchShortcut == .optionSpace)
+        #expect(reloadedStore.preferences.appearanceMode == .dark)
+
+        store.cycleAppearanceMode()
+        #expect(store.preferences.appearanceMode == .system)
 
         let overlayState = SearchOverlayState()
         #expect(overlayState.mode == .fileSearch)

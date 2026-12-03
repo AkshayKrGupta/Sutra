@@ -19,6 +19,7 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
         case openLocations
         case openActivity
         case openSettings
+        case toggleAppearance
         case scanAllLocations
         case retryFailedJobs
     }
@@ -73,6 +74,13 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
             subtitle: "Configure global search shortcut and local preferences",
             symbolName: "gearshape",
             keywords: ["settings", "shortcut", "hotkey", "preferences"]
+        ),
+        OverlayCommandItem(
+            kind: .toggleAppearance,
+            title: "Switch Light / Dark Appearance",
+            subtitle: "Cycle between System, Light, and Dark modes",
+            symbolName: "circle.lefthalf.filled",
+            keywords: ["appearance", "theme", "light", "dark", "mode"]
         ),
         OverlayCommandItem(
             kind: .openMainWindow,

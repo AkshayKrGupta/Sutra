@@ -14,8 +14,28 @@ struct SutraConfigurationTests {
         #expect(!prefs.isOnDeviceAIEnabled)
         #expect(!prefs.isAppLockEnabled)
         #expect(prefs.allowBackgroundIndexingWhileLocked)
+        #expect(prefs.appearanceMode == .system)
         #expect(prefs.searchShortcutDescription == nil)
         #expect(prefs.searchShortcut == nil)
+    }
+
+    @Test("Legacy preferences JSON without appearanceMode defaults cleanly to system")
+    func legacyPreferencesDecoding() throws {
+        let legacyJSON = """
+            {
+              "isIndexingPaused": true,
+              "isBackgroundHelperEnabled": false,
+              "isOnDeviceAIEnabled": false,
+              "isAppLockEnabled": false,
+              "allowBackgroundIndexingWhileLocked": true
+            }
+            """
+        let decoded = try JSONDecoder().decode(
+            SutraPreferences.self,
+            from: Data(legacyJSON.utf8)
+        )
+        #expect(decoded.isIndexingPaused)
+        #expect(decoded.appearanceMode == .system)
     }
 
     @Test("Initial onboarding state starts at welcome and is not forced")
@@ -51,10 +71,12 @@ struct SutraConfigurationTests {
         updated.searchShortcut = shortcut
         updated.searchShortcutDescription = shortcut.displayString
         updated.isIndexingPaused = true
+        updated.appearanceMode = .dark
         try store.save(updated)
 
         let reloaded = try store.load()
         #expect(reloaded == updated)
+        #expect(reloaded.appearanceMode == .dark)
         #expect(reloaded.searchShortcut?.keyCode == SearchShortcut.spaceKeyCode)
 
         // Onboarding persistence and corrupted JSON error reporting.

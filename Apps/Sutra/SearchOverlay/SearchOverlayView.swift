@@ -1,3 +1,4 @@
+import SutraConfiguration
 import SutraCore
 import SwiftUI
 
@@ -6,6 +7,7 @@ struct SearchOverlayView: View {
     @Bindable var state: SearchOverlayState
     let focusRequestToken: Int
     let shortcutHint: String?
+    let appearanceMode: AppAppearanceMode
     let onDismiss: () -> Void
     let onAction: (OverlayFileAction, SearchResult) -> Void
     let onExecuteCommand: (OverlayCommandItem.Kind) -> Void
@@ -27,6 +29,12 @@ struct SearchOverlayView: View {
         }
         .frame(width: 680)
         .background(.ultraThickMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(SutraTheme.hairlineBorder, lineWidth: 1)
+        )
+        .preferredColorScheme(appearanceMode.swiftUIColorScheme)
         .onChange(of: focusRequestToken) {
             focusedRegion = .searchField
         }
@@ -76,9 +84,16 @@ struct SearchOverlayView: View {
 
     private var searchInputBar: some View {
         HStack(spacing: 10) {
+            Image("SutraMark")
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 22, height: 22)
+                .accessibilityHidden(true)
+
             Image(systemName: leadingIconName)
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(state.mode == .commandMode ? SutraTheme.copperAccent : .secondary)
 
             TextField(
                 "Search by name, file type or anything written inside your documents.",
@@ -145,16 +160,28 @@ struct SearchOverlayView: View {
     @ViewBuilder
     private var fileSearchBody: some View {
         if state.trimmedQuery.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Text(SutraIdentity.devanagariName)
+                        .font(SutraTheme.devanagariFont(size: 13))
+                        .foregroundStyle(SutraTheme.copperAccent)
+                    Text("Try filters or commands:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 6) {
+                    operatorHintChip("type:pdf ", label: "type:pdf")
+                    operatorHintChip("in:Downloads ", label: "in:Downloads")
+                    operatorHintChip("after:2026-01-01 ", label: "after:2026-01-01")
+                    operatorHintChip(">", label: "> commands")
+                    Spacer()
+                }
+
                 Text(
-                    "Try keywords, phrases, or operators like `type:pdf invoice`, `in:Downloads`, or `after:2026-01-01`."
+                    "Prefix `?` is reserved for future Ask My Files. Press Esc to dismiss."
                 )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                Text(
-                    "Prefix with `>` for quick commands or `?` (Ask My Files is reserved for a future release)."
-                )
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(.tertiary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -186,21 +213,27 @@ struct SearchOverlayView: View {
                     LazyVStack(spacing: 4) {
                         ForEach(Array(state.results.enumerated()), id: \.element.id) { index, hit in
                             let isSelected = index == state.selectedResultIndex
-                            FileResultRow(
-                                file: hit.file,
-                                snippet: hit.snippet,
-                                matchBadge: SearchMatchFormatting.matchBadgeText(for: hit),
-                                symbolName: SearchMatchFormatting.statusSymbolName(
-                                    for: hit.file.status
+                            HStack(spacing: 8) {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(isSelected ? SutraTheme.copperAccent : Color.clear)
+                                    .frame(width: 3)
+                                    .padding(.vertical, 3)
+
+                                FileResultRow(
+                                    file: hit.file,
+                                    snippet: hit.snippet,
+                                    matchBadge: SearchMatchFormatting.matchBadgeText(for: hit),
+                                    symbolName: SearchMatchFormatting.fileSymbolName(for: hit.file)
                                 )
-                            )
-                            .padding(.horizontal, 10)
+                            }
+                            .padding(.leading, 4)
+                            .padding(.trailing, 10)
                             .padding(.vertical, 6)
                             .background(
                                 RoundedRectangle(cornerRadius: 8)
                                     .fill(
                                         isSelected
-                                            ? Color.accentColor.opacity(0.18)
+                                            ? SutraTheme.copperAccent.opacity(0.14)
                                             : Color.clear
                                     )
                             )
@@ -399,6 +432,21 @@ struct SearchOverlayView: View {
         case .commandMode: "chevron.right"
         case .reservedAskMode: "questionmark.circle"
         }
+    }
+
+    private func operatorHintChip(_ insertion: String, label: String) -> some View {
+        Button {
+            state.queryText = insertion
+            focusedRegion = .searchField
+        } label: {
+            Text(label)
+                .font(.system(.caption2, design: .monospaced).weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.quaternary.opacity(0.75), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func handleReturnKey(modifiers: EventModifiers) -> KeyPress.Result {
