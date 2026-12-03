@@ -166,4 +166,50 @@ struct SutraFileSystemTests {
         #expect(openRecord.file.status == .active)
         #expect(lockedRecord.file.status == .inaccessible)
     }
+
+    @Test("FolderWatcherService detects file creation via FSEvents and batches owning root")
+    func fseventsWatcherDetectsChanges() async throws {
+        let (workspace, storagePaths) = try makeSandbox()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let rootDir = workspace.appending(path: "UserFolder", directoryHint: .isDirectory)
+        let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+        let service = FolderScanService(database: db, storagePaths: storagePaths)
+        let root = try await service.addRoot(at: rootDir)
+
+        actor EventCollector {
+            var observed: [Set<UUID>] = []
+            func append(_ ids: Set<UUID>) {
+                observed.append(ids)
+            }
+            func allIDs() -> Set<UUID> {
+                observed.reduce(into: Set<UUID>()) { $0.formUnion($1) }
+            }
+        }
+
+        let collector = EventCollector()
+        let watcher = FolderWatcherService(
+            debounceInterval: .milliseconds(120),
+            excludedDirectoryPaths: [storagePaths.databaseDirectory.path(percentEncoded: false)]
+        ) { changedRootIDs in
+            await collector.append(changedRootIDs)
+        }
+        defer { watcher.stop() }
+
+        watcher.updateWatchedRoots([root])
+        try await Task.sleep(for: .milliseconds(150))
+
+        try Data("new fsevents note".utf8).write(to: rootDir.appending(path: "created.txt"))
+
+        var detected = false
+        for _ in 0..<25 {
+            let ids = await collector.allIDs()
+            if ids.contains(root.id) {
+                detected = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(detected)
+    }
 }

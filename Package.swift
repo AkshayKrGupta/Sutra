@@ -174,6 +174,20 @@ let package = Package(
             ],
             path: "Tests/SutraCLITests"
         ),
+        .testTarget(
+            name: "SutraBackgroundTests",
+            dependencies: [
+                "SutraBackground",
+                "SutraCore",
+                "SutraConfiguration",
+                "SutraIPC",
+                "SutraPersistence",
+                "SutraFileSystem",
+                "SutraProcessing",
+                "SutraSearch",
+            ],
+            path: "Tests/SutraBackgroundTests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

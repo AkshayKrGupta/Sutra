@@ -1,0 +1,91 @@
+import Foundation
+import SutraConfiguration
+import SutraCore
+import SutraIPC
+import SutraPersistence
+import Testing
+
+@testable import SutraBackground
+
+@Suite("SutraBackground Runtime, XPC, and Incremental Indexing Tests")
+struct SutraBackgroundTests {
+    private func makeSandbox() throws -> (base: URL, storagePaths: SutraStoragePaths) {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraBgTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let appSupport = base.appending(path: "AppSupport", directoryHint: .isDirectory)
+        let caches = base.appending(path: "Caches", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return (
+            base,
+            SutraStoragePaths(applicationSupportDirectory: appSupport, cachesDirectory: caches)
+        )
+    }
+
+    @Test("BackgroundHelperRuntime recovers interrupted work and handles typed XPC requests")
+    func runtimeRecoveryAndXPCDispatch() async throws {
+        let (base, storage) = try makeSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let folder = base.appending(path: "Inbox", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("contract renewal invoice".utf8).write(to: folder.appending(path: "contract.txt"))
+
+        let runtime = BackgroundHelperRuntime(
+            storagePaths: storage,
+            fseventsDebounce: .milliseconds(100)
+        )
+        try await runtime.start()
+
+        let server = SutraXPCServer(anonymousWithHandler: runtime)
+        server.resume()
+        let client = SutraXPCClient(endpoint: server.endpoint)
+
+        // Add root and scan via XPC.
+        let addResp = try await client.send(.addScanRoot(path: folder.path(percentEncoded: false)))
+        guard case .scanRoots(let roots) = addResp, let root = roots.first else {
+            Issue.record("Expected added root over XPC")
+            await runtime.stop()
+            server.invalidate()
+            return
+        }
+
+        let scanResp = try await client.send(.startScan(rootID: root.id))
+        guard case .activity(let sessions) = scanResp else {
+            Issue.record("Expected scan session activity over XPC")
+            await runtime.stop()
+            server.invalidate()
+            return
+        }
+        #expect(sessions.first?.status == .completed)
+
+        // Search via XPC.
+        let searchResp = try await client.send(
+            .search(SearchQuery(rawQuery: "renewal", terms: ["renewal"]))
+        )
+        guard case .searchResults(let response) = searchResp else {
+            Issue.record("Expected .searchResults over XPC")
+            await runtime.stop()
+            server.invalidate()
+            return
+        }
+        #expect(response.totalMatchedCount == 1)
+        #expect(response.results.first?.file.filename == "contract.txt")
+
+        // Pause & resume update persistent preferences.
+        #expect(try await client.send(.pauseProcessing) == .acknowledged(contractVersion: 2))
+        let pausedStatus = try await client.send(.getStatus)
+        if case .status(let snap) = pausedStatus {
+            #expect(snap.isIndexingPaused)
+            #expect(snap.scanRootCount == 1)
+            #expect(snap.indexedFileCount == 1)
+        } else {
+            Issue.record("Expected .status response")
+        }
+
+        #expect(try await client.send(.resumeProcessing) == .acknowledged(contractVersion: 2))
+
+        // Cleanup before releasing runtime's exclusive database handle.
+        server.invalidate()
+        await runtime.stop()
+    }
+}

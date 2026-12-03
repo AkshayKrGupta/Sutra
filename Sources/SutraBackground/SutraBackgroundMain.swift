@@ -1,15 +1,10 @@
+import Dispatch
 import Foundation
 import SutraConfiguration
 import SutraCore
-import SutraFileSystem
 import SutraIPC
-import SutraPersistence
-import SutraProcessing
 
-/// Entry point for the per-user login background helper (`SutraBackground`).
-///
-/// Full `SMAppService` registration, XPC listener, and FSEvents monitoring
-/// are scheduled for M5 per `PID/ROADMAP_AND_RELEASE.md`.
+/// Entry point for the per-user LaunchAgent background helper (`SutraBackground`, `ADR-011`, `ADR-012`).
 @main
 struct SutraBackgroundMain {
     static func main() async {
@@ -23,50 +18,64 @@ struct SutraBackgroundMain {
         }
 
         let paths = SutraStoragePaths.standard()
-        let prefsStore = SutraPreferencesStore(storagePaths: paths)
-        let prefs: SutraPreferences
-        do {
-            prefs = try prefsStore.load()
-        } catch let error as SutraError {
-            logger.error(error)
-            prefs = .default
-        } catch {
-            logger.warning("Unable to read preferences; falling back to defaults.")
-            prefs = .default
-        }
         let buildInfo = SutraBuildInfo.current
         logger.info(
-            "SutraBackground initialized (milestone=\(buildInfo.milestone), ipc=v\(IPCContractVersion.current), paused=\(prefs.isIndexingPaused))"
+            "SutraBackground starting (milestone=\(buildInfo.milestone), ipc=v\(IPCContractVersion.current))"
         )
         logger.debugPrivate(
             "DatabasePath",
             sensitiveValue: paths.databaseFileURL.path(percentEncoded: false)
         )
 
+        let runtime = BackgroundHelperRuntime(storagePaths: paths)
+
         if args.contains("--recover") || args.contains("--process") {
             do {
-                let db = try SutraDatabase(databaseURL: paths.databaseFileURL, mode: .readWrite)
-                let recovered = try await db.write { conn in
-                    let sessions = try ScanSessionRepository.markInterruptedSessions(on: conn)
-                    let jobs = try ProcessingJobRepository.recoverRunningJobs(on: conn)
-                    return (sessions, jobs)
-                }
-                logger.info(
-                    "Recovery complete sessions=\(recovered.0) jobs=\(recovered.1)"
-                )
-
-                if args.contains("--process") && !prefs.isIndexingPaused {
-                    let worker = ExtractionJobWorker(database: db)
-                    let summary = try await worker.processPendingJobs()
-                    logger.info(
-                        "Background extraction pass processed=\(summary.processedCount) extracted=\(summary.extractedCount) skipped=\(summary.skippedCount) failed=\(summary.failedCount)"
-                    )
-                }
+                try await runtime.runOneShot(processPending: args.contains("--process"))
             } catch let error as SutraError {
                 logger.error(error)
             } catch {
-                logger.warning("Background work failed with unexpected error")
+                logger.warning("Background one-shot run failed: \(error.localizedDescription)")
             }
+            return
+        }
+
+        // LaunchAgent daemon mode: start runtime + XPC listener and keep alive until SIGTERM/SIGINT.
+        do {
+            try await runtime.start()
+        } catch let error as SutraError {
+            logger.error(error)
+        } catch {
+            logger.warning("Failed to initialize background runtime: \(error.localizedDescription)")
+        }
+
+        let server = SutraXPCServer(
+            machServiceName: SutraIdentity.xpcMachServiceName,
+            handler: runtime
+        )
+        server.resume()
+        logger.info("Listening on Mach service \(SutraIdentity.xpcMachServiceName)")
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let queue = DispatchQueue(label: "dev.sutra.background.lifecycle")
+            let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: queue)
+            let intSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: queue)
+            signal(SIGTERM, SIG_IGN)
+            signal(SIGINT, SIG_IGN)
+
+            let finishOnce: @Sendable () -> Void = {
+                termSource.cancel()
+                intSource.cancel()
+                server.invalidate()
+                Task {
+                    await runtime.stop()
+                    continuation.resume()
+                }
+            }
+            termSource.setEventHandler(handler: finishOnce)
+            intSource.setEventHandler(handler: finishOnce)
+            termSource.resume()
+            intSource.resume()
         }
     }
 }
