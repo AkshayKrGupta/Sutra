@@ -54,4 +54,63 @@ struct SutraIPCTests {
             #expect(decodedResponse == response)
         }
     }
+
+    @Test("Anonymous XPC server and client round-trip typed requests and reject bad versions")
+    func xpcRoundTripAndVersionGuard() async throws {
+        struct EchoHandler: IPCRequestHandling {
+            func handle(_ request: IPCRequest) async -> IPCResponse {
+                switch request {
+                case .getStatus:
+                    return .status(
+                        RuntimeStatusSnapshot(
+                            helperState: .running,
+                            databasePath: "/tmp/sutra.sqlite",
+                            isIndexingPaused: false,
+                            scanRootCount: 2,
+                            indexedFileCount: 15
+                        )
+                    )
+                case .pauseProcessing:
+                    return .acknowledged(contractVersion: IPCContractVersion.current)
+                default:
+                    return .failure(
+                        code: .unsupportedOperation, message: "Not handled in echo stub")
+                }
+            }
+        }
+
+        let server = SutraXPCServer(anonymousWithHandler: EchoHandler())
+        server.resume()
+        defer { server.invalidate() }
+
+        let client = SutraXPCClient(endpoint: server.endpoint)
+        let statusResponse = try await client.send(.getStatus)
+        guard case .status(let snapshot) = statusResponse else {
+            Issue.record("Expected .status response over XPC")
+            return
+        }
+        #expect(snapshot.helperState == .running)
+        #expect(snapshot.scanRootCount == 2)
+        #expect(snapshot.indexedFileCount == 15)
+
+        let pauseResponse = try await client.send(.pauseProcessing)
+        #expect(pauseResponse == .acknowledged(contractVersion: IPCContractVersion.current))
+
+        // Contract version mismatch must be rejected with .ipcVersionMismatch.
+        let badVersionPayload = try IPCWireCodec.encodeRequest(.getStatus, contractVersion: 999)
+        let mismatchResponse = try await client.sendRawEnvelopeData(badVersionPayload)
+        #expect(
+            mismatchResponse
+                == .failure(
+                    code: .ipcVersionMismatch,
+                    message:
+                        "IPC schema mismatch (client v999, helper v\(IPCContractVersion.current)). Restart Sutra to align helper versions."
+                )
+        )
+
+        // Probe against an unreachable Mach service degrades cleanly to nil.
+        let missingClient = SutraXPCClient(machServiceName: "dev.sutra.nonexistent.xpc.\(UUID())")
+        let probe = await missingClient.probeStatus(timeout: .milliseconds(150))
+        #expect(probe == nil)
+    }
 }
