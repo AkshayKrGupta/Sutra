@@ -15,7 +15,7 @@ conversational AI or automatic organisation.
 | **M2** | TXT/MD/RTF/CSV/JSON/PDFKit/OOXML extraction, Vision OCR, durable job queue | Completed |
 | **M3** | SQLite FTS5 indexing, typed query parser, BM25 ranking, `sutra search` & `doctor` | Completed |
 | **M4** | Floating search overlay (`NSPanel`), global shortcut, Quick Look | Completed |
-| **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Planned |
+| **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Completed |
 | **M6** | Intelligence, duplicates & safe move-to-Trash operations | Planned |
 | **M7** | Release hardening, packaging, signing & notarization | Planned |
 

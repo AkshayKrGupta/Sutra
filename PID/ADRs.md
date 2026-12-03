@@ -292,3 +292,30 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
 -   Suspend outside-click auto-dismissal while `QLPreviewPanel` is
     visible so previewing a file does not prematurely close the search
     overlay.
+
+## ADR-030 --- M5 per-user LaunchAgent packaging, FSEvents debouncing, and XPC-first fallback routing
+
+**Status:** Accepted
+
+-   Package `SutraBackground` inside `Sutra.app/Contents/MacOS/SutraBackground`
+    alongside `dev.sutra.Sutra.Background.plist` in
+    `Sutra.app/Contents/Library/LaunchAgents/`, registered exclusively via
+    `SMAppService.agent(plistName:)` (`BackgroundHelperController`) with
+    live status surfaced in `SettingsView`, `OverviewView`, `sutra status`,
+    and `sutra doctor`.
+-   Enforce `IPCContractVersion.current` (`2`) over a length/type-validated
+    JSON envelope (`IPCWireCodec`) on top of `@objc SutraXPCHelperProtocol`
+    (`NSXPCListener` / `NSXPCConnection`), rejecting version mismatches with
+    `.ipcVersionMismatch` and accepting only typed `IPCRequest` commands.
+-   Watch active `ScanRoot` directories incrementally via CoreServices
+    `FSEventStreamCreate` (`FolderWatcherService`) on a dedicated
+    `DispatchQueue` with debounced per-root batching (`Set<UUID>`), symlink
+    normalization, internal database exclusion, and startup crash recovery
+    for interrupted scan sessions and running extraction jobs
+    (`BackgroundHelperRuntime`).
+-   Route all GUI (`SutraAppStore`) and CLI (`SutraCommandRunner`) index
+    mutations through `SutraXPCClient.sendWithFallback(_:localFallback:)`:
+    live XPC helper domain errors propagate without bypassing single-writer
+    ownership, while `.ipcUnavailable` falls back to short-lived
+    `SQLiteWriterLease` writes (`ADR-012`), paired with read-only database
+    connections for UI queries.

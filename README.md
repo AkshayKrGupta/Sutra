@@ -41,6 +41,7 @@ Sutra solves this locally with deterministic indexing and strict user control:
 - **Zero Cloud, Zero Telemetry, Zero 3rd-Party Packages:** Built purely on Apple system frameworks (`AppKit`, `SwiftUI`, `PDFKit`, `Vision`, `UniformTypeIdentifiers`, optional on-device `FoundationModels`) and system SQLite3.
 - **Deep Local Extraction & OCR:** Parses plain text, Markdown, RTF, CSV, JSON, native PDFs, bounded OOXML (`DOCX`, `XLSX`, `PPTX` with archive-bomb limits), and recognizes text in images and scanned PDF pages with page-level provenance.
 - **Fast Deterministic Search (`FTS5` + `BM25`):** Supports natural keywords, quoted phrases, and structured filters (`type:`, `in:`, `after:`, `before:`, `size:`, `tag:`, `scope:`) with instant snippets and match provenance — completely functional with or without Apple Intelligence enabled.
+- **Per-User Background Watcher (`SMAppService` + `FSEvents` + XPC):** Optionally enables `SutraBackground` as a per-user LaunchAgent from **Settings** to watch chosen folders incrementally via `FSEvents`, recover interrupted jobs cleanly, and coordinate writes over typed versioned XPC (with automatic local writer-lease fallback when disabled).
 - **Automation-Ready CLI & Native App:** Shares one core search and persistence engine across the SwiftUI/AppKit GUI and the headless `sutra` CLI (with versioned `--json` output and deterministic exit codes).
 
 ## Requirements
