@@ -188,7 +188,7 @@ xcrun swift-format format -i --recursive Packages Sources Apps Tests
 ```text
 Sutra/
 ├── Apps/
-│   └── Sutra/                 # macOS SwiftUI + AppKit application target & Assets.xcassets
+│   └── Sutra/                 # macOS SwiftUI + AppKit app target, Theme, & Assets.xcassets
 ├── Sources/
 │   ├── SutraBackground/       # Per-user background helper executable target
 │   └── sutra/                 # CLI executable target (strictly free of AppKit/SwiftUI)
@@ -217,6 +217,7 @@ Sutra's visual identity reflects its Sanskrit root *sūtra* ("thread") and its p
 
 - **Icon Mark:** A Midnight Indigo macOS squircle (`#121826`–`#1D273D`) housing a continuous platinum S-thread linking two cool-slate file nodes through a central brushed Copper-Saffron focal node (`#C96428` light / `#E59553` dark).
 - **Typography:** Bilingual **`सूत्र · Sutra`** lockup pairing **Kohinoor Devanagari** (whose *shirorekha* headline echoes the connecting thread) with native **SF Pro**.
+- **In-App Appearance & Theme:** Includes a persisted **System / Light / Dark** appearance switch (synchronized across the main window, onboarding, and floating `NSPanel` overlay via **Settings**, the window toolbar, and `> Switch Light / Dark Appearance`), backed by [`Apps/Sutra/Theme/`](Apps/Sutra/Theme).
 - **Adaptive Assets:**
   - App icon, in-app mark, and menu bar template glyph: [`Apps/Sutra/Resources/Assets.xcassets`](Apps/Sutra/Resources/Assets.xcassets)
   - Light/Dark hero wordmarks and vector SVGs: [`Documentation/Assets/`](Documentation/Assets/)

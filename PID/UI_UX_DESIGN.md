@@ -130,9 +130,11 @@ Avoid vanity metrics and large dashboard cards.
 
 ### Settings
 
-Organise settings into approachable groups: - General - Search
-shortcut - Locations and indexing - Background activity - On-device AI -
-Privacy and security - App lock - Advanced
+Organise settings into approachable groups: - Appearance (`System` /
+`Light` / `Dark` synchronised across the main window and floating
+overlay) - General - Search shortcut - Locations and indexing -
+Background activity - On-device AI - Privacy and security - App lock -
+Advanced
 
 Keep advanced controls collapsed or in a clearly marked advanced
 section.
@@ -214,11 +216,13 @@ Respect Reduce Motion and keep motion nonessential.
 
 ## 13. Brand expression
 
--   Product name: Sutra.
+-   Product name: Sutra (`सूत्र · Sutra`).
 -   Tagline: Connect the dots in your files.
 -   Category descriptor: Local File Intelligence for macOS.
 
 Brand should be calm, intelligent, precise and trustworthy. Avoid
 stereotypical or ornamental Indian visual motifs. The Indian inspiration
-is in the name and its metaphor, not a requirement for decorative
-cultural styling.
+is expressed through the name, the continuous-thread icon metaphor, and
+an architectural `Kohinoor Devanagari` + `SF Pro` typographic lockup with
+a restrained Copper-Saffron focal accent (`#C96428` light / `#E59553`
+dark), not decorative cultural styling. See [`Documentation/BRANDING.md`](../Documentation/BRANDING.md).

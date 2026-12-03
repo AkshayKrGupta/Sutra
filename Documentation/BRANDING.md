@@ -45,3 +45,9 @@ Sutra uses a bilingual typographic lockup pairing an architectural Indian-script
   - `sutra-wordmark-light.png` / `sutra-wordmark-light.svg` — Light Mode hero lockup (`सूत्र • Sutra`).
   - `sutra-wordmark-dark.png` / `sutra-wordmark-dark.svg` — Dark Mode hero lockup (`सूत्र • Sutra`).
   - `sutra-mark-light.svg` / `sutra-mark-dark.svg` — Standalone vector S-thread glyph variants.
+
+## 5. In-App Implementation (`Apps/Sutra`)
+
+- **Theme Tokens ([`SutraTheme.swift`](../Apps/Sutra/Theme/SutraTheme.swift)):** Provides dynamic Light/Dark `NSColor`-backed tokens (`copperAccent`, `slateInk`, `cardFill`, `hairlineBorder`) plus `KohinoorDevanagari-Semibold` and `SF Pro` typography helpers.
+- **Reusable Lockups & Surfaces ([`SutraBrandComponents.swift`](../Apps/Sutra/Theme/SutraBrandComponents.swift)):** Implements `SutraWordmarkView` (`.hero`, `.compact`, `.sidebar` single-line layout), `SutraSurfaceCard`, and `SutraBadgePill` using `SutraIdentity.devanagariName` (`"सूत्र"`).
+- **Appearance Switching (`AppAppearanceMode`):** Persisted in [`SutraPreferences.swift`](../Packages/SutraConfiguration/SutraPreferences.swift) (`system`, `light`, `dark`) and applied simultaneously via `NSApp.appearance` and SwiftUI `.preferredColorScheme(...)` across the main window, onboarding sheet, and floating `NSPanel` search overlay. Users can switch modes from **Settings → Appearance**, the main window toolbar menu, onboarding, or `> Switch Light / Dark Appearance` in the search overlay.
