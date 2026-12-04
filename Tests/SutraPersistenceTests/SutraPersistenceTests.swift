@@ -478,4 +478,100 @@ struct SutraPersistenceTests {
         }
         #expect(updated?.status == .restored)
     }
+
+    @Test(
+        "Schema upgrade migrates v1 database cleanly to latest version preserving data and integrity"
+    )
+    func schemaUpgradeFromV1ToLatest() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let root = ScanRoot(path: "/tmp/upgrade-root", displayName: "upgrade-root")
+        let legacyFile = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "42:1"),
+            path: "/tmp/upgrade-root/legacy.txt",
+            filename: "legacy.txt",
+            fileExtension: "txt",
+            uti: "public.plain-text",
+            sizeBytes: 42,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+
+        do {
+            let legacyDB = try SutraDatabase(
+                databaseURL: dbURL,
+                mode: .readWrite,
+                runMigrations: true,
+                migrations: [SchemaMigrations.all[0]]
+            )
+            #expect(try await legacyDB.currentSchemaVersion() == 1)
+            try await legacyDB.write { conn in
+                try ScanRootRepository.upsert(root, on: conn)
+                try IndexedFileRepository.upsert(
+                    legacyFile,
+                    metadata: FileMetadataRecord(
+                        fileID: legacyFile.id, localizedKind: "Plain Text"),
+                    on: conn
+                )
+            }
+        }
+
+        let upgradedDB = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let version = try await upgradedDB.currentSchemaVersion()
+        let healthy = try await upgradedDB.verifyIntegrity()
+        #expect(version == SchemaMigrations.latestVersion)
+        #expect(healthy)
+
+        let (loadedRoots, loadedSummaries, ftsAvailable, opsCount) = try await upgradedDB.read {
+            conn in
+            let roots = try ScanRootRepository.listAll(on: conn)
+            let summaries = try IndexedFileRepository.listSummaries(on: conn)
+            let fts = try SearchIndexRepository.isFTS5Available(on: conn)
+            let ops = try FileOperationJournalRepository.listRecent(limit: 5, on: conn)
+            return (roots, summaries, fts, ops.count)
+        }
+        #expect(loadedRoots.count == 1)
+        #expect(loadedSummaries.first?.id == legacyFile.id)
+        #expect(ftsAvailable)
+        #expect(opsCount == 0)
+    }
+
+    @Test("IndexedFileRepository.listSummaries paginates deterministically with limit and offset")
+    func summaryPaginationWithOffset() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/paginated", displayName: "paginated")
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            for idx in 1...15 {
+                let padded = String(format: "%02d", idx)
+                let file = IndexedFile(
+                    rootID: root.id,
+                    identity: FileIdentity(revisionToken: "\(idx):1"),
+                    path: "/tmp/paginated/file-\(padded).txt",
+                    filename: "file-\(padded).txt",
+                    fileExtension: "txt",
+                    uti: "public.plain-text",
+                    sizeBytes: Int64(idx * 10),
+                    createdAt: nil,
+                    modifiedAt: nil
+                )
+                try IndexedFileRepository.upsert(file, metadata: nil, on: conn)
+            }
+        }
+
+        let (page1, page2) = try await db.read { conn in
+            let p1 = try IndexedFileRepository.listSummaries(limit: 10, offset: 0, on: conn)
+            let p2 = try IndexedFileRepository.listSummaries(limit: 10, offset: 10, on: conn)
+            return (p1, p2)
+        }
+        #expect(page1.count == 10)
+        #expect(page2.count == 5)
+        #expect(page1.first?.file.filename == "file-01.txt")
+        #expect(page2.first?.file.filename == "file-11.txt")
+    }
 }

@@ -44,7 +44,8 @@ public struct VisionFeatureService: Sendable {
         do {
             try handler.perform([request])
         } catch {
-            logger.warning("Vision feature print extraction failed: \(error.localizedDescription)")
+            logger.warning("Vision feature print extraction failed")
+            logger.debugPrivate("visionFeatureError", sensitiveValue: error.localizedDescription)
             return ImageSignatureOutput(dHashHex: dHashHex, featurePrintData: nil)
         }
 

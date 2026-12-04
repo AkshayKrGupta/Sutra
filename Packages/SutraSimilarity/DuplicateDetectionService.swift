@@ -104,9 +104,11 @@ public struct DuplicateDetectionService: Sendable {
                 recordsByID[file.id] = record
                 updatedRecords.append(record)
             } catch let error as SutraError {
-                logger.warning("Skipping candidate hash: \(error.userMessage)")
+                logger.error(error)
+                logger.warning("Skipping duplicate candidate hash (code=\(error.code.rawValue))")
             } catch {
-                logger.warning("Skipping candidate hash: \(error.localizedDescription)")
+                logger.warning("Skipping duplicate candidate hash due to filesystem error")
+                logger.debugPrivate("hashError", sensitiveValue: error.localizedDescription)
             }
         }
 

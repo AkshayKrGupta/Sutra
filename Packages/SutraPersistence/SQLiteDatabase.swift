@@ -368,6 +368,20 @@ public actor SutraDatabase {
         mode: SQLiteOpenMode,
         runMigrations: Bool = true
     ) throws {
+        try self.init(
+            databaseURL: databaseURL,
+            mode: mode,
+            runMigrations: runMigrations,
+            migrations: SchemaMigrations.all
+        )
+    }
+
+    internal init(
+        databaseURL: URL,
+        mode: SQLiteOpenMode,
+        runMigrations: Bool,
+        migrations: [SQLiteMigration]
+    ) throws {
         self.databaseURL = databaseURL
         self.mode = mode
 
@@ -381,7 +395,11 @@ public actor SutraDatabase {
         self.connection = try SQLiteConnection(url: databaseURL, mode: mode)
 
         if mode == .readWrite, runMigrations {
-            try SchemaMigrations.migrateIfNeeded(connection: self.connection, logger: logger)
+            try SchemaMigrations.migrateIfNeeded(
+                connection: self.connection,
+                migrations: migrations,
+                logger: logger
+            )
         }
     }
 

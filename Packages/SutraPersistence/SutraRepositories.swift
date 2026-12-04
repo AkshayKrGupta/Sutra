@@ -284,6 +284,7 @@ public enum IndexedFileRepository {
         rootID: UUID? = nil,
         status: FileStatus? = nil,
         limit: Int = 200,
+        offset: Int = 0,
         on conn: SQLiteConnection
     ) throws -> [IndexedFileSummary] {
         var clauses: [String] = []
@@ -301,7 +302,7 @@ public enum IndexedFileRepository {
             LEFT JOIN file_metadata m ON m.file_id = f.id
             \(whereClause)
             ORDER BY f.path ASC
-            LIMIT ?;
+            LIMIT ? OFFSET ?;
             """
         let stmt = try conn.prepare(sql)
         var index: Int32 = 1
@@ -314,6 +315,7 @@ public enum IndexedFileRepository {
             index += 1
         }
         try stmt.bind(max(1, limit), at: index)
+        try stmt.bind(max(0, offset), at: index + 1)
 
         var summaries: [IndexedFileSummary] = []
         while try stmt.step() {

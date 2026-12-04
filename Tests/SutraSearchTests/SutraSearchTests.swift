@@ -229,4 +229,75 @@ struct SutraSearchTests {
         let specialChars = try await service.search(rawQuery: "invoice-2026 C++/test:ok", in: db)
         #expect(specialChars.totalMatchedCount >= 0)
     }
+
+    @Test("Scale benchmark indexes and searches 1,200 documents cleanly with low latency")
+    func largeFolderScaleAndSearchLatency() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "SutraScaleTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbURL = tempDir.appending(path: "scale.sqlite")
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/ScaleArchive", displayName: "ScaleArchive")
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            for idx in 1...1200 {
+                let padded = String(format: "%04d", idx)
+                let isNeedle = idx == 777
+                let filename = "document-\(padded).txt"
+                let file = IndexedFile(
+                    rootID: root.id,
+                    identity: FileIdentity(revisionToken: "\(idx):1"),
+                    path: "/tmp/ScaleArchive/\(filename)",
+                    filename: filename,
+                    fileExtension: "txt",
+                    uti: "public.plain-text",
+                    sizeBytes: Int64(1024 + idx),
+                    createdAt: Date(),
+                    modifiedAt: Date()
+                )
+                try IndexedFileRepository.upsert(file, metadata: nil, on: conn)
+
+                let body =
+                    isNeedle
+                    ? "Quarterly consolidated ledger target marker sutra_scale_needle_9481"
+                    : "Routine archive memorandum number \(padded) stored locally for indexing."
+                try FileContentRepository.upsert(
+                    FileContentRecord(
+                        fileID: file.id,
+                        extractorID: "plain-text",
+                        extractorVersion: "1.0",
+                        status: .extracted,
+                        fullText: body,
+                        pageCount: 1,
+                        characterCount: body.count,
+                        fileRevisionToken: file.identity.revisionToken
+                    ),
+                    pages: [
+                        FilePageRecord(
+                            fileID: file.id,
+                            pageNumber: 1,
+                            label: "Line 1",
+                            sourceKind: .plainText,
+                            text: body
+                        )
+                    ],
+                    on: conn
+                )
+                try SearchIndexRepository.syncFile(fileID: file.id, on: conn)
+            }
+        }
+
+        let service = SearchService()
+        let response = try await service.search(
+            rawQuery: "sutra_scale_needle_9481",
+            limit: 50,
+            in: db
+        )
+        #expect(response.totalMatchedCount == 1)
+        #expect(response.results.first?.file.filename == "document-0777.txt")
+        #expect(response.durationMilliseconds < 2000)
+    }
 }

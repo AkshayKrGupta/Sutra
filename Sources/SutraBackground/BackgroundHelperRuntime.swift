@@ -241,7 +241,8 @@ public actor BackgroundHelperRuntime: IPCRequestHandling {
         } catch let error as SutraError {
             logger.error(error)
         } catch {
-            logger.warning("Incremental FSEvents processing failed: \(error.localizedDescription)")
+            logger.warning("Incremental FSEvents processing failed")
+            logger.debugPrivate("fseventsError", sensitiveValue: error.localizedDescription)
         }
     }
 
