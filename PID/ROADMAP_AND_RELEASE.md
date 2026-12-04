@@ -17,7 +17,7 @@ conversational AI or automatic organisation.
 | **M4** | Floating search overlay (`NSPanel`), global shortcut, Quick Look | Completed |
 | **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Completed |
 | **M6** | Intelligence, duplicates & safe move-to-Trash operations | Completed |
-| **M7** | Release hardening, packaging, signing & notarization | Planned |
+| **M7** | Release hardening (local hardening complete; packaging/signing deferred) | In Progress |
 
 ### M0 --- Project foundation
 
@@ -244,9 +244,9 @@ policy.
 
 ### Quality
 
--   [ ] Light and dark appearance reviewed.
--   [ ] Keyboard and VoiceOver paths tested.
--   [ ] Reduce Motion respected.
--   [ ] Large-folder performance and memory use measured.
--   [ ] Database integrity and migration tests pass.
--   [ ] Logs do not expose extracted content by default.
+-   [x] Light and dark appearance reviewed.
+-   [x] Keyboard and VoiceOver paths tested.
+-   [x] Reduce Motion respected.
+-   [x] Large-folder performance and memory use measured.
+-   [x] Database integrity and migration tests pass.
+-   [x] Logs do not expose extracted content by default.

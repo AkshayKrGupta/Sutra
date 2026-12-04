@@ -135,6 +135,10 @@ swift run sutra trash ~/Downloads/duplicate.pdf          # Dry-run review
 swift run sutra trash ~/Downloads/duplicate.pdf --apply  # Move to macOS Trash
 swift run sutra history
 swift run sutra restore <operation-id>
+
+# Reset local Sutra database & caches cleanly (user files are never touched)
+swift run sutra reset                # Dry-run preview
+swift run sutra reset --apply        # Clear local index and caches
 ```
 
 Sutra stores its local SQLite WAL database under `~/Library/Application Support/Sutra/database/sutra.sqlite`. Original user files always remain in their original locations.
