@@ -115,12 +115,49 @@ struct OnboardingView: View {
 
                 let afmStatus = RuntimeCapabilityChecker.appleFoundationModelsStatus()
                 SutraSurfaceCard(padding: 12) {
-                    onboardingPoint(
-                        symbol: "cpu",
-                        title: "On-Device Intelligence (Optional)",
-                        detail:
-                            "Apple Foundation Models: \(afmStatus.displayDescription). Core search and OCR work fully without it."
-                    )
+                    VStack(alignment: .leading, spacing: 8) {
+                        onboardingPoint(
+                            symbol: "cpu",
+                            title: "4. Optional Enhancements",
+                            detail:
+                                "Apple Foundation Models: \(afmStatus.displayDescription). Search, duplicates, and OCR remain complete without them."
+                        )
+
+                        Toggle(
+                            "Keep Sutra Ready in Background (LaunchAgent)",
+                            isOn: Binding(
+                                get: {
+                                    store.helperStatus.state != .unavailable
+                                        && store.helperStatus.state != .error
+                                },
+                                set: { newValue in
+                                    Task { await store.setBackgroundHelperEnabled(newValue) }
+                                }
+                            )
+                        )
+                        .font(.caption)
+                        .disabled(store.isUpdatingHelper)
+
+                        if afmStatus == .available {
+                            Toggle(
+                                "Enable On-Device AI Category Insights",
+                                isOn: Binding(
+                                    get: { store.preferences.isOnDeviceAIEnabled },
+                                    set: { store.setOnDeviceAIEnabled($0) }
+                                )
+                            )
+                            .font(.caption)
+                        }
+
+                        Toggle(
+                            "Enable App Lock (Touch ID / macOS Password)",
+                            isOn: Binding(
+                                get: { store.preferences.isAppLockEnabled },
+                                set: { store.setAppLockEnabled($0) }
+                            )
+                        )
+                        .font(.caption)
+                    }
                 }
             }
 

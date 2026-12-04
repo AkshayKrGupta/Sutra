@@ -54,8 +54,10 @@ final class SutraAppStore {
     var isAnalyzingOrganizer: Bool = false
     var operationJournal: [FileOperationJournalEntry] = []
     var isPerformingFileOperation: Bool = false
+    var restoreConflictEntry: FileOperationJournalEntry?
     var isAppLocked: Bool = false
     var appLockError: String?
+    var statusMessage: String?
     var errorMessage: String?
 
     let storagePaths: SutraStoragePaths
@@ -102,10 +104,18 @@ final class SutraAppStore {
     func setBackgroundHelperEnabled(_ enabled: Bool) async {
         isUpdatingHelper = true
         errorMessage = nil
+        statusMessage = nil
         defer { isUpdatingHelper = false }
 
         do {
             helperStatus = try await helperController.setEnabled(enabled)
+            var updated = preferences
+            updated.isBackgroundHelperEnabled = enabled
+            updatePreferences(updated)
+            statusMessage =
+                enabled
+                ? "Background helper enabled (\(helperStatus.statusSummary))."
+                : "Background helper disabled; local scans run in-process."
         } catch {
             recordError(
                 error,
@@ -206,14 +216,22 @@ final class SutraAppStore {
 
     func retryFailedJobs() async {
         let storagePaths = self.storagePaths
+        let isPaused = self.preferences.isIndexingPaused
         await performScanningOperation(fallbackMessage: "Retry failed.") {
-            try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
-                _ = try await db.write { conn in
-                    try ProcessingJobRepository.resetFailedJobs(on: conn)
+            _ = try await helperController.client.sendWithFallback(.retryFailedJobs) {
+                @Sendable in
+                try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                    _ = try await db.write { conn in
+                        try ProcessingJobRepository.resetFailedJobs(on: conn)
+                    }
+                    if !isPaused {
+                        let worker = ExtractionJobWorker(database: db)
+                        _ = try await worker.processPendingJobs()
+                    }
                 }
-                let worker = ExtractionJobWorker(database: db)
-                _ = try await worker.processPendingJobs()
+                return .acknowledged(contractVersion: IPCContractVersion.current)
             }
+            statusMessage = "Retried queued and failed extraction jobs."
         }
     }
 
@@ -391,6 +409,7 @@ final class SutraAppStore {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(path, forType: .string)
+        statusMessage = "Copied path to clipboard."
     }
 
     func handoffOverlaySearchToMainWindow(query: String, selectedFileID: UUID?) async {
@@ -687,11 +706,22 @@ final class SutraAppStore {
 
         do {
             let storagePaths = self.storagePaths
-            let report = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
-                try await DuplicateDetectionService().analyze(
-                    rootID: rootID,
-                    forceRecompute: forceRecompute,
-                    in: db
+            let response = try await helperController.client.sendWithFallback(
+                .analyzeDuplicates(rootID: rootID, forceRecompute: forceRecompute)
+            ) { @Sendable in
+                let computed = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                    try await DuplicateDetectionService().analyze(
+                        rootID: rootID,
+                        forceRecompute: forceRecompute,
+                        in: db
+                    )
+                }
+                return .duplicateReport(computed)
+            }
+            guard case .duplicateReport(let report) = response else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response during duplicate analysis."
                 )
             }
             duplicateReport = report
@@ -736,18 +766,25 @@ final class SutraAppStore {
 
         let storagePaths = self.storagePaths
         do {
-            _ = try await helperController.client.sendWithFallback(
+            let trashResponse = try await helperController.client.sendWithFallback(
                 .moveToTrash(fileIDs: targetIDs)
             ) { @Sendable in
-                let entries = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                let result = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
                     try await SafeFileOperationService().moveToTrash(
                         fileIDs: targetIDs,
                         in: db
                     )
                 }
-                return .fileOperations(entries)
+                return .fileOperations(result)
+            }
+            guard case .fileOperations(let entries) = trashResponse else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response while moving files to Trash."
+                )
             }
             selectedDuplicateFileIDs.removeAll()
+            statusMessage = "Moved \(entries.count) file(s) to macOS Trash."
             await refreshFromDatabase(
                 fallbackMessage: "Failed to refresh index after Trash operation.")
             await analyzeDuplicates()
@@ -768,12 +805,13 @@ final class SutraAppStore {
     ) async {
         isPerformingFileOperation = true
         errorMessage = nil
+        restoreConflictEntry = nil
         defer { isPerformingFileOperation = false }
 
         let storagePaths = self.storagePaths
         let entryID = entry.id
         do {
-            _ = try await helperController.client.sendWithFallback(
+            let response = try await helperController.client.sendWithFallback(
                 .restoreOperation(operationID: entryID, allowCollisionRename: allowCollisionRename)
             ) { @Sendable in
                 let restored = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
@@ -785,11 +823,19 @@ final class SutraAppStore {
                 }
                 return .fileOperations([restored])
             }
+            if case .fileOperations(let restored) = response, let restoredEntry = restored.first {
+                statusMessage = "Restored '\(restoredEntry.filename)' from Trash."
+            }
             await refreshFromDatabase(
                 fallbackMessage: "Failed to refresh index after restoring file.")
             if duplicateReport != nil {
                 await analyzeDuplicates()
             }
+        } catch let error as SutraError
+            where error.code == .operationConflict
+            && !allowCollisionRename && error.userMessage.contains("already exists")
+        {
+            restoreConflictEntry = entry
         } catch {
             recordError(
                 error,
@@ -814,11 +860,22 @@ final class SutraAppStore {
         let storagePaths = self.storagePaths
         let prefsSnapshot = self.preferences
         do {
-            let proposal = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
-                try await FolderOrganizerService().analyzeFolder(
-                    rootID: rootID,
-                    preferences: prefsSnapshot,
-                    in: db
+            let response = try await helperController.client.sendWithFallback(
+                .analyzeOrganizer(rootID: rootID)
+            ) { @Sendable in
+                let proposal = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                    try await FolderOrganizerService().analyzeFolder(
+                        rootID: rootID,
+                        preferences: prefsSnapshot,
+                        in: db
+                    )
+                }
+                return .organizerProposal(proposal)
+            }
+            guard case .organizerProposal(let proposal) = response else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response during Organizer analysis."
                 )
             }
             organizerProposal = proposal

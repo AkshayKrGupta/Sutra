@@ -17,6 +17,8 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
         case openMainWindow
         case openFullSearch
         case openLocations
+        case openDuplicates
+        case openOrganizer
         case openActivity
         case openSettings
         case toggleAppearance
@@ -53,6 +55,20 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
             subtitle: "Add or remove folders Sutra is allowed to read",
             symbolName: "externaldrive",
             keywords: ["folders", "locations", "roots"]
+        ),
+        OverlayCommandItem(
+            kind: .openDuplicates,
+            title: "Open Duplicate Finder",
+            subtitle: "Review exact duplicates, similar images, and Trash recovery",
+            symbolName: "square.on.square",
+            keywords: ["duplicates", "similar", "images", "trash", "cleanup"]
+        ),
+        OverlayCommandItem(
+            kind: .openOrganizer,
+            title: "Open Folder Organizer",
+            subtitle: "Analyze folder structure, large files, and category proposals",
+            symbolName: "folder.badge.gearshape",
+            keywords: ["organize", "organizer", "analyse", "categories", "cleanup"]
         ),
         OverlayCommandItem(
             kind: .openActivity,

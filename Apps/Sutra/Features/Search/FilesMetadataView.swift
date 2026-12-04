@@ -4,6 +4,7 @@ import SwiftUI
 struct FilesMetadataView: View {
     @Bindable var store: SutraAppStore
     @State private var selectedFileID: UUID?
+    @State private var quickLookService = QuickLookService()
 
     private var isShowingSearchResults: Bool {
         !store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -31,6 +32,11 @@ struct FilesMetadataView: View {
                     inspection: store.selectedInspection,
                     onOpenFile: {
                         store.openFile(path: selected.file.path)
+                    },
+                    onQuickLook: {
+                        if let error = quickLookService.togglePreview(forPath: selected.file.path) {
+                            store.errorMessage = error.userMessage
+                        }
                     },
                     onRevealInFinder: {
                         store.revealInFinder(path: selected.file.path)
@@ -145,6 +151,7 @@ struct FilesMetadataView: View {
                     Text("Active").tag(FileStatus?.some(.active))
                     Text("Missing").tag(FileStatus?.some(.missing))
                     Text("Inaccessible").tag(FileStatus?.some(.inaccessible))
+                    Text("Trashed").tag(FileStatus?.some(.trashed))
                 }
                 .frame(maxWidth: 140)
             }
@@ -212,6 +219,7 @@ private struct FileDetailPane: View {
     let summary: IndexedFileSummary
     let inspection: FileInspectionDetail?
     let onOpenFile: () -> Void
+    let onQuickLook: () -> Void
     let onRevealInFinder: () -> Void
     let onCopyPath: () -> Void
 
@@ -237,6 +245,7 @@ private struct FileDetailPane: View {
                 HStack(spacing: 8) {
                     Button("Open", action: onOpenFile)
                         .buttonStyle(.borderedProminent)
+                    Button("Quick Look", action: onQuickLook)
                     Button("Reveal in Finder", action: onRevealInFinder)
                     Button("Copy Path", action: onCopyPath)
                 }

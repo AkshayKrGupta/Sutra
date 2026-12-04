@@ -336,9 +336,9 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     keeping `exactDuplicate`, `nearDuplicate`, and `visuallySimilar` strict,
     separate categories and never preselecting visually similar images for
     deletion (`ADR-005`).
--   Route user-approved Trash (`FileManager.trashItem`) and Restore operations
+-   Route user-approved Trash (`FileManager.trashItem`), Restore, and M6 helper operations
     through `SafeFileOperationService` (`SutraFileOperations`) and typed IPC
-    v3 requests (`.moveToTrash`, `.restoreOperation`), revalidating active
+    v4 requests (`.moveToTrash`, `.restoreOperation`, `.retryFailedJobs`, `.analyzeDuplicates`, `.analyzeOrganizer`), revalidating active
     `ScanRoot` scope and live file identity/revision immediately prior to
     mutation and blocking overwrite collisions during restore unless explicit
     collision rename is requested.

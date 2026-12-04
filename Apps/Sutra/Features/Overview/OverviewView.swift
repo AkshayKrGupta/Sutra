@@ -44,23 +44,23 @@ struct OverviewView: View {
                     ],
                     spacing: 12
                 ) {
-                    summaryMetricCard(
+                    SutraMetricCard(
                         title: "Prepared Files",
                         value: "\(store.activeFileCount)",
-                        symbol: "doc.text.magnifyingglass",
-                        accent: SutraTheme.copperAccent
+                        symbolName: "doc.text.magnifyingglass",
+                        tint: SutraTheme.copperAccent
                     )
-                    summaryMetricCard(
+                    SutraMetricCard(
                         title: "Folder Locations",
                         value: "\(store.roots.count)",
-                        symbol: "folder",
-                        accent: .secondary
+                        symbolName: "folder",
+                        tint: .secondary
                     )
-                    summaryMetricCard(
+                    SutraMetricCard(
                         title: "Extracted Content",
                         value: "\(store.extractedContentCount)",
-                        symbol: "text.viewfinder",
-                        accent: .secondary
+                        symbolName: "text.viewfinder",
+                        tint: .secondary
                     )
                 }
 
@@ -218,30 +218,5 @@ struct OverviewView: View {
             .padding(24)
         }
         .navigationTitle("Overview")
-    }
-
-    private func summaryMetricCard(
-        title: String,
-        value: String,
-        symbol: String,
-        accent: Color
-    ) -> some View {
-        SutraSurfaceCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: symbol)
-                        .font(.callout)
-                        .foregroundStyle(accent)
-                    Spacer()
-                }
-                Text(value)
-                    .font(.title.weight(.semibold))
-                    .monospacedDigit()
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 }

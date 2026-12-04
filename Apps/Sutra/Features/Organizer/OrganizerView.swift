@@ -84,41 +84,26 @@ struct OrganizerView: View {
             columns: [GridItem(.adaptive(minimum: 180), spacing: 12)],
             spacing: 12
         ) {
-            metricCard(
+            SutraMetricCard(
                 title: "Analyzed Files",
                 value: "\(proposal.totalFiles)",
-                detail: ByteCountFormatter.string(
-                    fromByteCount: proposal.totalBytes, countStyle: .file)
+                subtitle: ByteCountFormatter.string(
+                    fromByteCount: proposal.totalBytes, countStyle: .file),
+                tint: SutraTheme.copperAccent
             )
-            metricCard(
+            SutraMetricCard(
                 title: "Proposed Categories",
                 value: "\(proposal.suggestedCategories.count)",
-                detail: proposal.providerDescription
+                subtitle: proposal.providerDescription
             )
-            metricCard(
+            SutraMetricCard(
                 title: "Exact Duplicates Found",
                 value: "\(proposal.duplicateFileCount)",
-                detail: ByteCountFormatter.string(
+                subtitle: ByteCountFormatter.string(
                     fromByteCount: proposal.duplicateReclaimableBytes, countStyle: .file)
-                    + " reclaimable"
+                    + " reclaimable",
+                tint: proposal.duplicateFileCount > 0 ? .green : .secondary
             )
-        }
-    }
-
-    private func metricCard(title: String, value: String, detail: String) -> some View {
-        SutraSurfaceCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(value)
-                    .font(.title2.weight(.semibold))
-                    .monospacedDigit()
-                Text(title)
-                    .font(.caption.weight(.medium))
-                Text(detail)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

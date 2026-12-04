@@ -200,6 +200,18 @@ struct SettingsView: View {
                 )
 
                 if store.preferences.isAppLockEnabled {
+                    Toggle(
+                        "Continue Background Indexing While Locked",
+                        isOn: Binding(
+                            get: { store.preferences.allowBackgroundIndexingWhileLocked },
+                            set: { newValue in
+                                var next = store.preferences
+                                next.allowBackgroundIndexingWhileLocked = newValue
+                                store.updatePreferences(next)
+                            }
+                        )
+                    )
+
                     Button("Lock Sutra Now") {
                         store.lockApp()
                     }

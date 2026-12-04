@@ -12,6 +12,7 @@ struct DuplicatesView: View {
 
     @State private var selectedCategory: DuplicateMatchKind = .exactDuplicate
     @State private var isTrashConfirmationPresented = false
+    @State private var quickLookService = QuickLookService()
 
     var body: some View {
         ScrollView {
@@ -43,6 +44,23 @@ struct DuplicatesView: View {
         } message: {
             Text(
                 "Files are moved to macOS Trash (never permanently deleted) and recorded in the Sutra operation journal so they can be restored."
+            )
+        }
+        .alert(
+            "File Already Exists at Destination",
+            isPresented: Binding(
+                get: { store.restoreConflictEntry != nil },
+                set: { if !$0 { store.restoreConflictEntry = nil } }
+            ),
+            presenting: store.restoreConflictEntry
+        ) { entry in
+            Button("Restore as Copy") {
+                Task { await store.restoreJournalEntry(entry, allowCollisionRename: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in
+            Text(
+                "A file already exists where '\(entry.filename)' was located. Restore a separate copy with '(Restored)' added to its filename?"
             )
         }
     }
@@ -89,46 +107,25 @@ struct DuplicatesView: View {
             columns: [GridItem(.adaptive(minimum: 180), spacing: 12)],
             spacing: 12
         ) {
-            metricCard(
+            SutraMetricCard(
                 title: "Exact Groups (SHA-256)",
                 value: "\(report.exactGroups.count)",
                 subtitle: ByteCountFormatter.string(
                     fromByteCount: exactSavings, countStyle: .file) + " reclaimable",
                 tint: .green
             )
-            metricCard(
+            SutraMetricCard(
                 title: "Near-Duplicate Images",
                 value: "\(report.nearDuplicateGroups.count)",
                 subtitle: "dHash + Vision feature print",
                 tint: SutraTheme.copperAccent
             )
-            metricCard(
+            SutraMetricCard(
                 title: "Visually Similar Images",
                 value: "\(report.visuallySimilarGroups.count)",
                 subtitle: "Manual review only",
                 tint: .secondary
             )
-        }
-    }
-
-    private func metricCard(
-        title: String, value: String, subtitle: String, tint: Color
-    )
-        -> some View
-    {
-        SutraSurfaceCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(value)
-                    .font(.title2.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(tint)
-                Text(title)
-                    .font(.caption.weight(.medium))
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -261,6 +258,8 @@ struct DuplicatesView: View {
                         }
                         .buttonStyle(.plain)
 
+                        DuplicateRowPreview(file: item.file)
+
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(item.file.filename)
@@ -285,6 +284,17 @@ struct DuplicatesView: View {
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
+
+                        Button {
+                            if let error = quickLookService.togglePreview(forPath: item.file.path) {
+                                store.errorMessage = error.userMessage
+                            }
+                        } label: {
+                            Image(systemName: "eye")
+                        }
+                        .controlSize(.small)
+                        .help("Quick Look preview")
+                        .accessibilityLabel("Quick Look \(item.file.filename)")
 
                         Button("Finder") {
                             _ = store.revealInFinder(path: item.file.path)
@@ -372,6 +382,36 @@ struct DuplicatesView: View {
                         Divider()
                     }
                 }
+            }
+        }
+    }
+}
+
+private struct DuplicateRowPreview: View {
+    let file: IndexedFile
+
+    var body: some View {
+        Group {
+            if SutraFileTypeClassifier.isImageFile(
+                fileExtension: file.fileExtension, uti: file.uti),
+                let image = NSImage(contentsOfFile: file.path)
+            {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(SutraTheme.hairlineBorder, lineWidth: 1)
+                    )
+            } else {
+                Image(systemName: SearchMatchFormatting.fileSymbolName(for: file))
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
             }
         }
     }

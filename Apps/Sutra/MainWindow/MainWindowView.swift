@@ -140,17 +140,30 @@ struct MainWindowView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if let errorMessage = store.errorMessage {
-                    HStack {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                        Spacer()
-                        Button("Dismiss") {
-                            store.errorMessage = nil
+                VStack(spacing: 0) {
+                    if let errorMessage = store.errorMessage {
+                        HStack {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                            Spacer()
+                            Button("Dismiss") {
+                                store.errorMessage = nil
+                            }
                         }
+                        .padding(10)
+                        .background(.bar)
+                    } else if let statusMessage = store.statusMessage {
+                        HStack {
+                            Label(statusMessage, systemImage: "checkmark.circle")
+                                .foregroundStyle(.green)
+                            Spacer()
+                            Button("Dismiss") {
+                                store.statusMessage = nil
+                            }
+                        }
+                        .padding(10)
+                        .background(.bar)
                     }
-                    .padding(10)
-                    .background(.bar)
                 }
             }
         }

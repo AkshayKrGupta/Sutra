@@ -35,11 +35,15 @@ enum SearchMatchFormatting {
         guard file.status == .active else {
             return statusSymbolName(for: file.status)
         }
+        if SutraFileTypeClassifier.isImageFile(
+            fileExtension: file.fileExtension,
+            uti: file.uti
+        ) {
+            return "photo"
+        }
         switch file.fileExtension.lowercased() {
         case "pdf":
             return "doc.richtext"
-        case "png", "jpg", "jpeg", "heic", "tiff", "tif", "gif", "webp":
-            return "photo"
         case "csv", "xlsx", "xls":
             return "tablecells"
         case "pptx", "ppt", "key":

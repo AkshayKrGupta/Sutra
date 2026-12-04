@@ -282,10 +282,11 @@ struct SutraAppTests {
         store.selectNonKeepExactDuplicates()
         #expect(store.selectedDuplicateFileIDs.count == 1)
 
-        // Move selected duplicate to Trash, then restore from journal
+        // Move selected duplicate to Trash, then verify collision-safe restore prompt + restore
         await store.moveSelectedDuplicatesToTrash()
         #expect(store.operationJournal.count == 1)
         #expect(store.activeFileCount == 1)
+        #expect(store.statusMessage?.contains("Trash") == true)
 
         if let trashedEntry = store.operationJournal.first {
             defer {
@@ -293,8 +294,17 @@ struct SutraAppTests {
                     try? FileManager.default.removeItem(at: url)
                 }
             }
+            // Place a replacement file at original path to trigger conflict prompt cleanly
+            let replacementURL = URL(fileURLWithPath: trashedEntry.sourcePath)
+            try Data("new file at original path".utf8).write(to: replacementURL)
             await store.restoreJournalEntry(trashedEntry)
+            #expect(store.restoreConflictEntry?.id == trashedEntry.id)
+
+            // Confirming Restore Copy renames without overwriting replacement
+            await store.restoreJournalEntry(trashedEntry, allowCollisionRename: true)
+            #expect(store.restoreConflictEntry == nil)
             #expect(store.activeFileCount == 2)
+            #expect(store.statusMessage?.contains("Restored") == true)
         }
 
         // Organizer proposal

@@ -49,6 +49,11 @@ final class SearchOverlayController {
     }
 
     func show() {
+        // Respect App Lock: never reveal indexed search overlay while locked.
+        if let store, store.isAppLocked {
+            bringMainWindowToFront()
+            return
+        }
         state.resetTransientUI()
         let panel = ensurePanel()
         focusRequestToken += 1
@@ -238,6 +243,10 @@ final class SearchOverlayController {
             }
         case .openLocations:
             navigateMainWindow(to: .locations)
+        case .openDuplicates:
+            navigateMainWindow(to: .duplicates)
+        case .openOrganizer:
+            navigateMainWindow(to: .organizer)
         case .openActivity:
             navigateMainWindow(to: .activity)
         case .openSettings:

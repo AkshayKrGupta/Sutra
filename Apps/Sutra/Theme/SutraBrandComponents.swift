@@ -159,3 +159,40 @@ struct SutraBadgePill: View {
         .background(tint.opacity(0.11), in: Capsule())
     }
 }
+
+/// Shared metric summary card reused across Overview, Duplicates, and Organizer surfaces.
+struct SutraMetricCard: View {
+    let title: String
+    let value: String
+    var subtitle: String?
+    var symbolName: String?
+    var tint: Color = .secondary
+
+    var body: some View {
+        SutraSurfaceCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let symbolName {
+                    HStack {
+                        Image(systemName: symbolName)
+                            .font(.callout)
+                            .foregroundStyle(tint)
+                        Spacer()
+                    }
+                }
+                Text(value)
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(symbolName == nil ? tint : .primary)
+                Text(title)
+                    .font(.caption.weight(.medium))
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
