@@ -33,6 +33,28 @@ public enum AppAppearanceMode: String, Codable, CaseIterable, Identifiable, Send
     }
 }
 
+/// Optional automatic lock timing for the Sutra macOS GUI window.
+public enum AppAutoLockTrigger: String, Codable, CaseIterable, Identifiable, Sendable {
+    case never
+    case onResignActive
+    case onSystemSleep
+
+    public var id: String {
+        return rawValue
+    }
+
+    public var displayName: String {
+        switch self {
+        case .never:
+            return "Manual & Launch Only"
+        case .onResignActive:
+            return "When Leaving Sutra"
+        case .onSystemSleep:
+            return "When Mac Sleeps"
+        }
+    }
+}
+
 /// User-facing application preferences with privacy-first, non-blocking defaults.
 public struct SutraPreferences: Sendable, Codable, Equatable {
     public var isIndexingPaused: Bool
@@ -40,6 +62,8 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
     public var isOnDeviceAIEnabled: Bool
     public var isAppLockEnabled: Bool
     public var allowBackgroundIndexingWhileLocked: Bool
+    public var autoLockTrigger: AppAutoLockTrigger
+    public var showMenuBarExtra: Bool
     public var appearanceMode: AppAppearanceMode
     public var searchShortcutDescription: String?
     public var searchShortcut: SearchShortcut?
@@ -50,6 +74,8 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
         isOnDeviceAIEnabled: Bool = false,
         isAppLockEnabled: Bool = false,
         allowBackgroundIndexingWhileLocked: Bool = true,
+        autoLockTrigger: AppAutoLockTrigger = .never,
+        showMenuBarExtra: Bool = true,
         appearanceMode: AppAppearanceMode = .system,
         searchShortcutDescription: String? = nil,
         searchShortcut: SearchShortcut? = nil
@@ -59,6 +85,8 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
         self.isOnDeviceAIEnabled = isOnDeviceAIEnabled
         self.isAppLockEnabled = isAppLockEnabled
         self.allowBackgroundIndexingWhileLocked = allowBackgroundIndexingWhileLocked
+        self.autoLockTrigger = autoLockTrigger
+        self.showMenuBarExtra = showMenuBarExtra
         self.appearanceMode = appearanceMode
         self.searchShortcut = searchShortcut
         self.searchShortcutDescription = searchShortcutDescription ?? searchShortcut?.displayString
@@ -77,6 +105,11 @@ public struct SutraPreferences: Sendable, Codable, Equatable {
         self.allowBackgroundIndexingWhileLocked =
             try container.decodeIfPresent(Bool.self, forKey: .allowBackgroundIndexingWhileLocked)
             ?? true
+        self.autoLockTrigger =
+            try container.decodeIfPresent(AppAutoLockTrigger.self, forKey: .autoLockTrigger)
+            ?? .never
+        self.showMenuBarExtra =
+            try container.decodeIfPresent(Bool.self, forKey: .showMenuBarExtra) ?? true
         self.appearanceMode =
             try container.decodeIfPresent(AppAppearanceMode.self, forKey: .appearanceMode)
             ?? .system

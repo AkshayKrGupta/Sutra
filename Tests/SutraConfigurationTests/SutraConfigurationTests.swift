@@ -14,6 +14,8 @@ struct SutraConfigurationTests {
         #expect(!prefs.isOnDeviceAIEnabled)
         #expect(!prefs.isAppLockEnabled)
         #expect(prefs.allowBackgroundIndexingWhileLocked)
+        #expect(prefs.autoLockTrigger == .never)
+        #expect(prefs.showMenuBarExtra)
         #expect(prefs.appearanceMode == .system)
         #expect(prefs.searchShortcutDescription == nil)
         #expect(prefs.searchShortcut == nil)
@@ -36,6 +38,8 @@ struct SutraConfigurationTests {
         )
         #expect(decoded.isIndexingPaused)
         #expect(decoded.appearanceMode == .system)
+        #expect(decoded.autoLockTrigger == .never)
+        #expect(decoded.showMenuBarExtra)
     }
 
     @Test("Initial onboarding state starts at welcome and is not forced")
@@ -72,11 +76,15 @@ struct SutraConfigurationTests {
         updated.searchShortcutDescription = shortcut.displayString
         updated.isIndexingPaused = true
         updated.appearanceMode = .dark
+        updated.autoLockTrigger = .onResignActive
+        updated.showMenuBarExtra = false
         try store.save(updated)
 
         let reloaded = try store.load()
         #expect(reloaded == updated)
         #expect(reloaded.appearanceMode == .dark)
+        #expect(reloaded.autoLockTrigger == .onResignActive)
+        #expect(!reloaded.showMenuBarExtra)
         #expect(reloaded.searchShortcut?.keyCode == SearchShortcut.spaceKeyCode)
 
         // Onboarding persistence and corrupted JSON error reporting.
