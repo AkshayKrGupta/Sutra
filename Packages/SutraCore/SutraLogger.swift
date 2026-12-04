@@ -12,6 +12,7 @@ public enum SutraLogCategory: String, Sendable {
     case vision
     case processing
     case ipc
+    case intelligence
     case security
 }
 

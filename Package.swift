@@ -17,6 +17,10 @@ let package = Package(
         .library(name: "SutraExtraction", targets: ["SutraExtraction"]),
         .library(name: "SutraProcessing", targets: ["SutraProcessing"]),
         .library(name: "SutraSearch", targets: ["SutraSearch"]),
+        .library(name: "SutraSimilarity", targets: ["SutraSimilarity"]),
+        .library(name: "SutraFileOperations", targets: ["SutraFileOperations"]),
+        .library(name: "SutraIntelligence", targets: ["SutraIntelligence"]),
+        .library(name: "SutraAuthentication", targets: ["SutraAuthentication"]),
         .executable(name: "sutra", targets: ["sutra"]),
         .executable(name: "SutraBackground", targets: ["SutraBackground"]),
     ],
@@ -70,6 +74,26 @@ let package = Package(
             name: "SutraSearch",
             dependencies: ["SutraCore", "SutraPersistence"],
             path: "Packages/SutraSearch"
+        ),
+        .target(
+            name: "SutraSimilarity",
+            dependencies: ["SutraCore", "SutraPersistence", "SutraVision"],
+            path: "Packages/SutraSimilarity"
+        ),
+        .target(
+            name: "SutraFileOperations",
+            dependencies: ["SutraCore", "SutraPersistence", "SutraFileSystem"],
+            path: "Packages/SutraFileOperations"
+        ),
+        .target(
+            name: "SutraIntelligence",
+            dependencies: ["SutraCore", "SutraPersistence", "SutraConfiguration", "SutraSimilarity"],
+            path: "Packages/SutraIntelligence"
+        ),
+        .target(
+            name: "SutraAuthentication",
+            dependencies: ["SutraCore", "SutraConfiguration"],
+            path: "Packages/SutraAuthentication"
         ),
         .executableTarget(
             name: "sutra",
@@ -187,6 +211,46 @@ let package = Package(
                 "SutraSearch",
             ],
             path: "Tests/SutraBackgroundTests"
+        ),
+        .testTarget(
+            name: "SutraSimilarityTests",
+            dependencies: [
+                "SutraSimilarity",
+                "SutraCore",
+                "SutraPersistence",
+                "SutraFileSystem",
+                "SutraVision",
+            ],
+            path: "Tests/SutraSimilarityTests"
+        ),
+        .testTarget(
+            name: "SutraFileOperationsTests",
+            dependencies: [
+                "SutraFileOperations",
+                "SutraCore",
+                "SutraPersistence",
+                "SutraFileSystem",
+            ],
+            path: "Tests/SutraFileOperationsTests"
+        ),
+        .testTarget(
+            name: "SutraIntelligenceTests",
+            dependencies: [
+                "SutraIntelligence",
+                "SutraCore",
+                "SutraPersistence",
+                "SutraFileSystem",
+                "SutraConfiguration",
+            ],
+            path: "Tests/SutraIntelligenceTests"
+        ),
+        .testTarget(
+            name: "SutraAuthenticationTests",
+            dependencies: [
+                "SutraAuthentication",
+                "SutraCore",
+            ],
+            path: "Tests/SutraAuthenticationTests"
         ),
     ],
     swiftLanguageModes: [.v6]

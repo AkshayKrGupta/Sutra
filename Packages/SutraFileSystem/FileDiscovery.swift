@@ -116,6 +116,30 @@ public enum FileIdentityResolver {
             }
         return "\(sizeBytes):\(nanos)"
     }
+
+    /// Captures live filesystem identity and revision token for an existing regular file.
+    public static func captureLiveIdentity(at url: URL) -> FileIdentity? {
+        let keys: Set<URLResourceKey> = [
+            .isRegularFileKey,
+            .fileSizeKey,
+            .contentModificationDateKey,
+            .volumeIdentifierKey,
+            .fileResourceIdentifierKey,
+        ]
+        guard let values = try? url.resourceValues(forKeys: keys),
+            values.isRegularFile == true
+        else {
+            return nil
+        }
+        return FileIdentity(
+            volumeIdentifier: encodeIdentifier(values.volumeIdentifier),
+            resourceIdentifier: encodeIdentifier(values.fileResourceIdentifier),
+            revisionToken: makeRevisionToken(
+                sizeBytes: Int64(values.fileSize ?? 0),
+                modifiedAt: values.contentModificationDate
+            )
+        )
+    }
 }
 
 /// Discovers regular files inside a validated scan root without leaving root scope.
