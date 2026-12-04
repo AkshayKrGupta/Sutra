@@ -16,7 +16,7 @@ conversational AI or automatic organisation.
 | **M3** | SQLite FTS5 indexing, typed query parser, BM25 ranking, `sutra search` & `doctor` | Completed |
 | **M4** | Floating search overlay (`NSPanel`), global shortcut, Quick Look | Completed |
 | **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Completed |
-| **M6** | Intelligence, duplicates & safe move-to-Trash operations | Planned |
+| **M6** | Intelligence, duplicates & safe move-to-Trash operations | Completed |
 | **M7** | Release hardening, packaging, signing & notarization | Planned |
 
 ### M0 --- Project foundation
@@ -225,22 +225,22 @@ policy.
 
 ### Duplicates and file operations
 
--   [ ] Exact duplicate detection is hash-confirmed.
--   [ ] Similar images are labelled separately.
--   [ ] Similarity is not treated as proof of duplication.
--   [ ] No similar images are preselected for deletion.
--   [ ] File identity/revision is revalidated before operation.
--   [ ] Move to Trash and restore/undo work where supported.
--   [ ] Operation journal is persisted.
+-   [x] Exact duplicate detection is hash-confirmed.
+-   [x] Similar images are labelled separately.
+-   [x] Similarity is not treated as proof of duplication.
+-   [x] No similar images are preselected for deletion.
+-   [x] File identity/revision is revalidated before operation.
+-   [x] Move to Trash and restore/undo work where supported.
+-   [x] Operation journal is persisted.
 
 ### Privacy and app lock
 
--   [ ] No file uploads, external AI APIs, analytics or telemetry.
--   [ ] AFM is optional and availability is checked at runtime.
--   [ ] Sutra never enables Apple Intelligence or accepts terms for the
+-   [x] No file uploads, external AI APIs, analytics or telemetry.
+-   [x] AFM is optional and availability is checked at runtime.
+-   [x] Sutra never enables Apple Intelligence or accepts terms for the
     user.
--   [ ] App lock uses LocalAuthentication.
--   [ ] UI clearly explains app lock is not database encryption.
+-   [x] App lock uses LocalAuthentication.
+-   [x] UI clearly explains app lock is not database encryption.
 
 ### Quality
 

@@ -319,3 +319,31 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     ownership, while `.ipcUnavailable` falls back to short-lived
     `SQLiteWriterLease` writes (`ADR-012`), paired with read-only database
     connections for UI queries.
+
+## ADR-031 --- M6 content hashing, Vision image similarity, safe Trash journaling, and optional AFM / App Lock
+
+**Status:** Accepted
+
+-   Persist SQLite schema `v4` (`file_hashes`, `file_insights`,
+    `file_operations_journal`) alongside `FileStatus.trashed`, keying cached
+    SHA-256 digests, `64`-bit perceptual `dHash` signatures, archived
+    `VNFeaturePrintObservation` payloads, and classification insights by
+    `file_revision_token` so stale derived data automatically invalidates when
+    files change.
+-   Implement streaming 64 KB `CryptoKit.SHA256` exact duplicate detection with
+    file-size prefiltering separately from Union-Find visual similarity
+    clustering (`SutraSimilarity` + `VisionFeatureService` in `SutraVision`),
+    keeping `exactDuplicate`, `nearDuplicate`, and `visuallySimilar` strict,
+    separate categories and never preselecting visually similar images for
+    deletion (`ADR-005`).
+-   Route user-approved Trash (`FileManager.trashItem`) and Restore operations
+    through `SafeFileOperationService` (`SutraFileOperations`) and typed IPC
+    v3 requests (`.moveToTrash`, `.restoreOperation`), revalidating active
+    `ScanRoot` scope and live file identity/revision immediately prior to
+    mutation and blocking overwrite collisions during restore unless explicit
+    collision rename is requested.
+-   Provide optional opt-in on-device classification and Folder Organizer
+    proposals (`SutraIntelligence`) powered by `FoundationModels` when enabled
+    and `.available`, falling back deterministically with zero autonomous moves,
+    plus optional `LocalAuthentication` GUI App Lock (`SutraAuthentication`)
+    that clearly discloses it does not encrypt the database (`ADR-008`).

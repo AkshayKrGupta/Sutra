@@ -67,7 +67,7 @@ struct SutraCLITests {
 
         let payload = object?["data"] as? [String: Any]
         let buildInfo = payload?["buildInfo"] as? [String: Any]
-        #expect(buildInfo?["milestone"] as? String == "M5")
+        #expect(buildInfo?["milestone"] as? String == "M6")
         #expect(payload?["ipcContractVersion"] as? Int == IPCContractVersion.current)
         #expect(payload?["databaseExists"] as? Bool == false)
         #expect(payload?["fts5Available"] as? Bool == false)

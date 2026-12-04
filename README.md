@@ -41,6 +41,8 @@ Sutra solves this locally with deterministic indexing and strict user control:
 - **Zero Cloud, Zero Telemetry, Zero 3rd-Party Packages:** Built purely on Apple system frameworks (`AppKit`, `SwiftUI`, `PDFKit`, `Vision`, `UniformTypeIdentifiers`, optional on-device `FoundationModels`) and system SQLite3.
 - **Deep Local Extraction & OCR:** Parses plain text, Markdown, RTF, CSV, JSON, native PDFs, bounded OOXML (`DOCX`, `XLSX`, `PPTX` with archive-bomb limits), and recognizes text in images and scanned PDF pages with page-level provenance.
 - **Fast Deterministic Search (`FTS5` + `BM25`):** Supports natural keywords, quoted phrases, and structured filters (`type:`, `in:`, `after:`, `before:`, `size:`, `tag:`, `scope:`) with instant snippets and match provenance — completely functional with or without Apple Intelligence enabled.
+- **Exact Duplicates, Visual Similarity & Recoverable Trash:** Separates SHA-256 byte-identical duplicates from perceptual `dHash` + Apple Vision visually similar images (never auto-selecting similar images), revalidates file identity/revisions before moving items to macOS Trash, and maintains a persistent operation journal for safe restore/undo.
+- **Folder Organizer & Optional On-Device Intelligence:** Summarizes folder composition, type distribution, and largest files as review-only category proposals (with optional opt-in `FoundationModels` classification and optional `LocalAuthentication` GUI App Lock).
 - **Per-User Background Watcher (`SMAppService` + `FSEvents` + XPC):** Optionally enables `SutraBackground` as a per-user LaunchAgent from **Settings** to watch chosen folders incrementally via `FSEvents`, recover interrupted jobs cleanly, and coordinate writes over typed versioned XPC (with automatic local writer-lease fallback when disabled).
 - **Automation-Ready CLI & Native App:** Shares one core search and persistence engine across the SwiftUI/AppKit GUI and the headless `sutra` CLI (with versioned `--json` output and deterministic exit codes).
 
@@ -125,6 +127,14 @@ swift run sutra search 'quarterly type:pdf after:2026-01-01' --json
 swift run sutra config
 swift run sutra pause
 swift run sutra resume
+
+# Review exact SHA-256 duplicates, similar images, folder proposals, and safe Trash history
+swift run sutra duplicates --exact
+swift run sutra organize analyse ~/Downloads
+swift run sutra trash ~/Downloads/duplicate.pdf          # Dry-run review
+swift run sutra trash ~/Downloads/duplicate.pdf --apply  # Move to macOS Trash
+swift run sutra history
+swift run sutra restore <operation-id>
 ```
 
 Sutra stores its local SQLite WAL database under `~/Library/Application Support/Sutra/database/sutra.sqlite`. Original user files always remain in their original locations.
@@ -202,7 +212,11 @@ Sutra/
 │   ├── SutraVision/           # On-device Apple Vision OCR wrapper
 │   ├── SutraExtraction/       # TXT, MD, RTF, CSV, JSON, PDFKit, bounded OOXML, and image extractors
 │   ├── SutraProcessing/       # Bounded-concurrency resumable extraction/OCR job worker
-│   └── SutraSearch/           # Typed search query parser, filters, FTS5/BM25 ranking, snippets
+│   ├── SutraSearch/           # Typed search query parser, filters, FTS5/BM25 ranking, snippets
+│   ├── SutraSimilarity/       # Streaming SHA-256 exact duplicates & perceptual/Vision clustering
+│   ├── SutraFileOperations/   # Identity-revalidated move-to-Trash, journal, and collision-safe restore
+│   ├── SutraIntelligence/     # Optional opt-in AFM classification & review-only Folder Organizer
+│   └── SutraAuthentication/   # Optional LocalAuthentication GUI App Lock wrapper
 ├── Tests/                     # Swift Testing suites + module boundary checks
 ├── Distribution/              # Packaging, entitlements, and release artifacts
 ├── Documentation/             # ADR process, engineering boundaries, and brand assets
