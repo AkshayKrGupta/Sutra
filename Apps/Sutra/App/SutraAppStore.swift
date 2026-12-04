@@ -1,13 +1,17 @@
 import AppKit
 import Foundation
 import Observation
+import SutraAuthentication
 import SutraConfiguration
 import SutraCore
+import SutraFileOperations
 import SutraFileSystem
 import SutraIPC
+import SutraIntelligence
 import SutraPersistence
 import SutraProcessing
 import SutraSearch
+import SutraSimilarity
 
 /// Main-actor application state coordinating folder selection, scanning, extraction/OCR, and inspection.
 @MainActor
@@ -42,24 +46,38 @@ final class SutraAppStore {
         statusSummary: "Not enabled (foreground fallback active)"
     )
     var isUpdatingHelper: Bool = false
+    var duplicateReport: DuplicateAnalysisReport?
+    var isAnalyzingDuplicates: Bool = false
+    var selectedDuplicateFileIDs: Set<UUID> = []
+    var organizerProposal: FolderOrganizationProposal?
+    var selectedOrganizerRootID: UUID?
+    var isAnalyzingOrganizer: Bool = false
+    var operationJournal: [FileOperationJournalEntry] = []
+    var isPerformingFileOperation: Bool = false
+    var isAppLocked: Bool = false
+    var appLockError: String?
     var errorMessage: String?
 
     let storagePaths: SutraStoragePaths
     let helperController: BackgroundHelperController
+    private let lockService: AppLockService
     private let preferencesStore: SutraPreferencesStore
     private let onboardingStore: SutraOnboardingStore
     private let logger = SutraLogger(category: .app)
 
     init(
         storagePaths: SutraStoragePaths = .standard(),
-        helperController: BackgroundHelperController = BackgroundHelperController()
+        helperController: BackgroundHelperController = BackgroundHelperController(),
+        lockService: AppLockService = AppLockService()
     ) {
         self.storagePaths = storagePaths
         self.helperController = helperController
+        self.lockService = lockService
         self.preferencesStore = SutraPreferencesStore(storagePaths: storagePaths)
         self.onboardingStore = SutraOnboardingStore(storagePaths: storagePaths)
         if let saved = try? preferencesStore.load() {
             self.preferences = saved
+            self.isAppLocked = saved.isAppLockEnabled
         }
         if let savedOnboarding = try? onboardingStore.load() {
             self.onboardingState = savedOnboarding
@@ -632,7 +650,8 @@ final class SutraAppStore {
                 on: conn
             )
             let sessions = try ScanSessionRepository.listRecent(limit: 25, on: conn)
-            return (health, roots, issues, files, sessions)
+            let journal = try FileOperationJournalRepository.listRecent(limit: 50, on: conn)
+            return (health, roots, issues, files, sessions, journal)
         }
 
         self.activeFileCount = snapshot.0.activeFileCount
@@ -645,9 +664,204 @@ final class SutraAppStore {
         self.failedOrSkippedJobs = snapshot.2
         self.files = snapshot.3
         self.recentSessions = snapshot.4
+        self.operationJournal = snapshot.5
 
         if !searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             await runSearch()
+        }
+    }
+
+    // MARK: - M6 Duplicates, Organizer, Trash/Restore & App Lock
+
+    func analyzeDuplicates(rootID: UUID? = nil, forceRecompute: Bool = false) async {
+        guard
+            FileManager.default.fileExists(
+                atPath: storagePaths.databaseFileURL.path(percentEncoded: false))
+        else {
+            duplicateReport = DuplicateAnalysisReport()
+            return
+        }
+        isAnalyzingDuplicates = true
+        errorMessage = nil
+        defer { isAnalyzingDuplicates = false }
+
+        do {
+            let storagePaths = self.storagePaths
+            let report = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                try await DuplicateDetectionService().analyze(
+                    rootID: rootID,
+                    forceRecompute: forceRecompute,
+                    in: db
+                )
+            }
+            duplicateReport = report
+            selectedDuplicateFileIDs.removeAll()
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Duplicate analysis failed."
+            )
+        }
+    }
+
+    func toggleDuplicateSelection(fileID: UUID) {
+        if selectedDuplicateFileIDs.contains(fileID) {
+            selectedDuplicateFileIDs.remove(fileID)
+        } else {
+            selectedDuplicateFileIDs.insert(fileID)
+        }
+    }
+
+    /// Selects only non-keep items in confirmed exact duplicate groups (`ADR-005`).
+    /// Visually similar images are never preselected.
+    func selectNonKeepExactDuplicates() {
+        guard let report = duplicateReport else { return }
+        var ids: Set<UUID> = []
+        for group in report.exactGroups {
+            for item in group.items where !item.isSuggestedKeep {
+                ids.insert(item.file.id)
+            }
+        }
+        selectedDuplicateFileIDs = ids
+    }
+
+    func moveSelectedDuplicatesToTrash() async {
+        let targetIDs = Array(selectedDuplicateFileIDs)
+        guard !targetIDs.isEmpty else { return }
+
+        isPerformingFileOperation = true
+        errorMessage = nil
+        defer { isPerformingFileOperation = false }
+
+        let storagePaths = self.storagePaths
+        do {
+            _ = try await helperController.client.sendWithFallback(
+                .moveToTrash(fileIDs: targetIDs)
+            ) { @Sendable in
+                let entries = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                    try await SafeFileOperationService().moveToTrash(
+                        fileIDs: targetIDs,
+                        in: db
+                    )
+                }
+                return .fileOperations(entries)
+            }
+            selectedDuplicateFileIDs.removeAll()
+            await refreshFromDatabase(
+                fallbackMessage: "Failed to refresh index after Trash operation.")
+            await analyzeDuplicates()
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .operationConflict,
+                fallbackMessage: "Failed to move selected files to Trash."
+            )
+            await refreshFromDatabase(
+                fallbackMessage: "Failed to refresh operation journal.")
+        }
+    }
+
+    func restoreJournalEntry(
+        _ entry: FileOperationJournalEntry,
+        allowCollisionRename: Bool = false
+    ) async {
+        isPerformingFileOperation = true
+        errorMessage = nil
+        defer { isPerformingFileOperation = false }
+
+        let storagePaths = self.storagePaths
+        let entryID = entry.id
+        do {
+            _ = try await helperController.client.sendWithFallback(
+                .restoreOperation(operationID: entryID, allowCollisionRename: allowCollisionRename)
+            ) { @Sendable in
+                let restored = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                    try await SafeFileOperationService().restore(
+                        operationID: entryID,
+                        allowCollisionRename: allowCollisionRename,
+                        in: db
+                    )
+                }
+                return .fileOperations([restored])
+            }
+            await refreshFromDatabase(
+                fallbackMessage: "Failed to refresh index after restoring file.")
+            if duplicateReport != nil {
+                await analyzeDuplicates()
+            }
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .operationConflict,
+                fallbackMessage: "Failed to restore '\(entry.filename)' from Trash."
+            )
+        }
+    }
+
+    func analyzeOrganizerFolder(rootID: UUID? = nil) async {
+        guard
+            FileManager.default.fileExists(
+                atPath: storagePaths.databaseFileURL.path(percentEncoded: false))
+        else {
+            organizerProposal = nil
+            return
+        }
+        isAnalyzingOrganizer = true
+        errorMessage = nil
+        defer { isAnalyzingOrganizer = false }
+
+        let storagePaths = self.storagePaths
+        let prefsSnapshot = self.preferences
+        do {
+            let proposal = try await Self.withWriterDatabase(storagePaths: storagePaths) { db in
+                try await FolderOrganizerService().analyzeFolder(
+                    rootID: rootID,
+                    preferences: prefsSnapshot,
+                    in: db
+                )
+            }
+            organizerProposal = proposal
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Folder organization analysis failed."
+            )
+        }
+    }
+
+    func setOnDeviceAIEnabled(_ enabled: Bool) {
+        var next = preferences
+        next.isOnDeviceAIEnabled = enabled
+        updatePreferences(next)
+    }
+
+    func setAppLockEnabled(_ enabled: Bool) {
+        var next = preferences
+        next.isAppLockEnabled = enabled
+        updatePreferences(next)
+        if !enabled {
+            isAppLocked = false
+            appLockError = nil
+        }
+    }
+
+    func lockApp() {
+        guard preferences.isAppLockEnabled else { return }
+        appLockError = nil
+        isAppLocked = true
+    }
+
+    func unlockApp() async {
+        appLockError = nil
+        let result = await lockService.unlock()
+        switch result {
+        case .success:
+            isAppLocked = false
+            appLockError = nil
+        case .failure(let error):
+            appLockError = error.userMessage
         }
     }
 }

@@ -36,6 +36,13 @@
 		AA0000010000000000000027 /* SutraTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000022 /* SutraTheme.swift */; };
 		AA0000010000000000000028 /* SutraBrandComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000023 /* SutraBrandComponents.swift */; };
 		AA0000010000000000000029 /* dev.sutra.Sutra.Background.plist in Embed LaunchAgents */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000024 /* dev.sutra.Sutra.Background.plist */; };
+		AA0000010000000000000030 /* DuplicatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000026 /* DuplicatesView.swift */; };
+		AA0000010000000000000031 /* OrganizerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000027 /* OrganizerView.swift */; };
+		AA0000010000000000000032 /* AppLockOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000028 /* AppLockOverlayView.swift */; };
+		AA0000010000000000000033 /* SutraSimilarity in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000010 /* SutraSimilarity */; };
+		AA0000010000000000000034 /* SutraFileOperations in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000011 /* SutraFileOperations */; };
+		AA0000010000000000000035 /* SutraIntelligence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000012 /* SutraIntelligence */; };
+		AA0000010000000000000036 /* SutraAuthentication in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000013 /* SutraAuthentication */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000011 /* BackgroundHelperRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000025 /* BackgroundHelperRuntime.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
@@ -47,6 +54,7 @@
 		AA0000020000000000000008 /* SutraExtraction in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000007 /* SutraExtraction */; };
 		AA0000020000000000000009 /* SutraProcessing in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000008 /* SutraProcessing */; };
 		AA0000020000000000000010 /* SutraSearch in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000009 /* SutraSearch */; };
+		AA0000020000000000000012 /* SutraFileOperations in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000010 /* SutraFileOperations */; };
 		AA0000030000000000000001 /* SutraCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000005 /* SutraCLI.swift */; };
 		AA0000030000000000000002 /* SutraCommandRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000006 /* SutraCommandRunner.swift */; };
 		AA0000030000000000000003 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000001 /* SutraCore */; };
@@ -58,6 +66,9 @@
 		AA0000030000000000000009 /* SutraExtraction in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000007 /* SutraExtraction */; };
 		AA0000030000000000000010 /* SutraProcessing in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000008 /* SutraProcessing */; };
 		AA0000030000000000000011 /* SutraSearch in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000009 /* SutraSearch */; };
+		AA0000030000000000000012 /* SutraSimilarity in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000010 /* SutraSimilarity */; };
+		AA0000030000000000000013 /* SutraFileOperations in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000011 /* SutraFileOperations */; };
+		AA0000030000000000000014 /* SutraIntelligence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000012 /* SutraIntelligence */; };
 		AA0000040000000000000001 /* SutraAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000007 /* SutraAppTests.swift */; };
 		AA0000040000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000001 /* SutraCore */; };
 		AA0000040000000000000003 /* SutraPersistence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000002 /* SutraPersistence */; };
@@ -66,6 +77,10 @@
 		AA0000040000000000000006 /* SutraSearch in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000005 /* SutraSearch */; };
 		AA0000040000000000000007 /* SutraConfiguration in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000006 /* SutraConfiguration */; };
 		AA0000040000000000000008 /* SutraIPC in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000007 /* SutraIPC */; };
+		AA0000040000000000000009 /* SutraAuthentication in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000008 /* SutraAuthentication */; };
+		AA0000040000000000000010 /* SutraSimilarity in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000009 /* SutraSimilarity */; };
+		AA0000040000000000000011 /* SutraFileOperations in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000010 /* SutraFileOperations */; };
+		AA0000040000000000000012 /* SutraIntelligence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000011 /* SutraIntelligence */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -136,6 +151,9 @@
 		BB0000010000000000000023 /* SutraBrandComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SutraBrandComponents.swift; sourceTree = "<group>"; };
 		BB0000010000000000000024 /* dev.sutra.Sutra.Background.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = LaunchAgents/dev.sutra.Sutra.Background.plist; sourceTree = "<group>"; };
 		BB0000010000000000000025 /* BackgroundHelperRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundHelperRuntime.swift; sourceTree = "<group>"; };
+		BB0000010000000000000026 /* DuplicatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000027 /* OrganizerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrganizerView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000028 /* AppLockOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockOverlayView.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -156,6 +174,10 @@
 				AA0000010000000000000016 /* SutraExtraction in Frameworks */,
 				AA0000010000000000000017 /* SutraProcessing in Frameworks */,
 				AA0000010000000000000018 /* SutraSearch in Frameworks */,
+				AA0000010000000000000033 /* SutraSimilarity in Frameworks */,
+				AA0000010000000000000034 /* SutraFileOperations in Frameworks */,
+				AA0000010000000000000035 /* SutraIntelligence in Frameworks */,
+				AA0000010000000000000036 /* SutraAuthentication in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -172,6 +194,7 @@
 				AA0000020000000000000008 /* SutraExtraction in Frameworks */,
 				AA0000020000000000000009 /* SutraProcessing in Frameworks */,
 				AA0000020000000000000010 /* SutraSearch in Frameworks */,
+				AA0000020000000000000012 /* SutraFileOperations in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -188,6 +211,9 @@
 				AA0000030000000000000009 /* SutraExtraction in Frameworks */,
 				AA0000030000000000000010 /* SutraProcessing in Frameworks */,
 				AA0000030000000000000011 /* SutraSearch in Frameworks */,
+				AA0000030000000000000012 /* SutraSimilarity in Frameworks */,
+				AA0000030000000000000013 /* SutraFileOperations in Frameworks */,
+				AA0000030000000000000014 /* SutraIntelligence in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -202,6 +228,10 @@
 				AA0000040000000000000006 /* SutraSearch in Frameworks */,
 				AA0000040000000000000007 /* SutraConfiguration in Frameworks */,
 				AA0000040000000000000008 /* SutraIPC in Frameworks */,
+				AA0000040000000000000009 /* SutraAuthentication in Frameworks */,
+				AA0000040000000000000010 /* SutraSimilarity in Frameworks */,
+				AA0000040000000000000011 /* SutraFileOperations in Frameworks */,
+				AA0000040000000000000012 /* SutraIntelligence in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -257,8 +287,35 @@
 				GG0000010000000000000011 /* Activity */,
 				GG0000010000000000000012 /* Settings */,
 				GG0000010000000000000013 /* Onboarding */,
+				GG0000010000000000000015 /* Duplicates */,
+				GG0000010000000000000016 /* Organizer */,
+				GG0000010000000000000017 /* Security */,
 			);
 			path = Features;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000015 /* Duplicates */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000026 /* DuplicatesView.swift */,
+			);
+			path = Duplicates;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000016 /* Organizer */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000027 /* OrganizerView.swift */,
+			);
+			path = Organizer;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000017 /* Security */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000028 /* AppLockOverlayView.swift */,
+			);
+			path = Security;
 			sourceTree = "<group>";
 		};
 		GG0000010000000000000008 /* Overview */ = {
@@ -432,6 +489,10 @@
 				PP0000010000000000000007 /* SutraExtraction */,
 				PP0000010000000000000008 /* SutraProcessing */,
 				PP0000010000000000000009 /* SutraSearch */,
+				PP0000010000000000000010 /* SutraSimilarity */,
+				PP0000010000000000000011 /* SutraFileOperations */,
+				PP0000010000000000000012 /* SutraIntelligence */,
+				PP0000010000000000000013 /* SutraAuthentication */,
 			);
 			productName = Sutra;
 			productReference = BB0000020000000000000001 /* Sutra.app */;
@@ -459,6 +520,7 @@
 				PP0000020000000000000007 /* SutraExtraction */,
 				PP0000020000000000000008 /* SutraProcessing */,
 				PP0000020000000000000009 /* SutraSearch */,
+				PP0000020000000000000010 /* SutraFileOperations */,
 			);
 			productName = SutraBackground;
 			productReference = BB0000020000000000000002 /* SutraBackground */;
@@ -486,6 +548,9 @@
 				PP0000030000000000000007 /* SutraExtraction */,
 				PP0000030000000000000008 /* SutraProcessing */,
 				PP0000030000000000000009 /* SutraSearch */,
+				PP0000030000000000000010 /* SutraSimilarity */,
+				PP0000030000000000000011 /* SutraFileOperations */,
+				PP0000030000000000000012 /* SutraIntelligence */,
 			);
 			productName = sutra;
 			productReference = BB0000020000000000000003 /* sutra */;
@@ -512,6 +577,10 @@
 				PP0000040000000000000005 /* SutraSearch */,
 				PP0000040000000000000006 /* SutraConfiguration */,
 				PP0000040000000000000007 /* SutraIPC */,
+				PP0000040000000000000008 /* SutraAuthentication */,
+				PP0000040000000000000009 /* SutraSimilarity */,
+				PP0000040000000000000010 /* SutraFileOperations */,
+				PP0000040000000000000011 /* SutraIntelligence */,
 			);
 			productName = SutraAppTests;
 			productReference = BB0000020000000000000004 /* SutraAppTests.xctest */;
@@ -599,6 +668,9 @@
 				AA0000010000000000000026 /* OnboardingView.swift in Sources */,
 				AA0000010000000000000027 /* SutraTheme.swift in Sources */,
 				AA0000010000000000000028 /* SutraBrandComponents.swift in Sources */,
+				AA0000010000000000000030 /* DuplicatesView.swift in Sources */,
+				AA0000010000000000000031 /* OrganizerView.swift in Sources */,
+				AA0000010000000000000032 /* AppLockOverlayView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -893,6 +965,26 @@
 			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = SutraSearch;
 		};
+		PP0000010000000000000010 /* SutraSimilarity */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraSimilarity;
+		};
+		PP0000010000000000000011 /* SutraFileOperations */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraFileOperations;
+		};
+		PP0000010000000000000012 /* SutraIntelligence */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraIntelligence;
+		};
+		PP0000010000000000000013 /* SutraAuthentication */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraAuthentication;
+		};
 		PP0000020000000000000001 /* SutraCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
@@ -937,6 +1029,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = SutraSearch;
+		};
+		PP0000020000000000000010 /* SutraFileOperations */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraFileOperations;
 		};
 		PP0000030000000000000001 /* SutraCore */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -983,6 +1080,21 @@
 			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = SutraSearch;
 		};
+		PP0000030000000000000010 /* SutraSimilarity */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraSimilarity;
+		};
+		PP0000030000000000000011 /* SutraFileOperations */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraFileOperations;
+		};
+		PP0000030000000000000012 /* SutraIntelligence */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraIntelligence;
+		};
 		PP0000040000000000000001 /* SutraCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
@@ -1017,6 +1129,26 @@
 			isa = XCSwiftPackageProductDependency;
 			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = SutraIPC;
+		};
+		PP0000040000000000000008 /* SutraAuthentication */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraAuthentication;
+		};
+		PP0000040000000000000009 /* SutraSimilarity */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraSimilarity;
+		};
+		PP0000040000000000000010 /* SutraFileOperations */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraFileOperations;
+		};
+		PP0000040000000000000011 /* SutraIntelligence */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraIntelligence;
 		};
 /* End XCSwiftPackageProductDependency section */
 

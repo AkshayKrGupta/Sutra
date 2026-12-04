@@ -174,8 +174,40 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Toggle(
+                    "Enable Optional On-Device Category Insights",
+                    isOn: Binding(
+                        get: { store.preferences.isOnDeviceAIEnabled },
+                        set: { store.setOnDeviceAIEnabled($0) }
+                    )
+                )
+                .disabled(afmStatus != .available)
+
                 Text(
-                    "All search, extraction, OCR, and CLI features work deterministically without Apple Intelligence enabled."
+                    "All search, extraction, duplicate detection, and Organizer features work deterministically even with Apple Foundation Models off or unavailable."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Section("App Lock (Optional)") {
+                Toggle(
+                    "Require macOS Authentication on Launch",
+                    isOn: Binding(
+                        get: { store.preferences.isAppLockEnabled },
+                        set: { store.setAppLockEnabled($0) }
+                    )
+                )
+
+                if store.preferences.isAppLockEnabled {
+                    Button("Lock Sutra Now") {
+                        store.lockApp()
+                    }
+                    .controlSize(.small)
+                }
+
+                Text(
+                    "Uses macOS authentication (Touch ID or login password) to guard the Sutra GUI window. It does not encrypt the local SQLite database or restrict the `sutra` CLI."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)

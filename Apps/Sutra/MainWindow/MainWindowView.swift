@@ -79,13 +79,34 @@ struct MainWindowView: View {
                         hotKeyError: hotKeyError,
                         onUpdateShortcut: onUpdateShortcut
                     )
-                case .organizer, .duplicates:
-                    plannedMilestoneView(for: active)
+                case .organizer:
+                    OrganizerView(
+                        store: store,
+                        onNavigate: { destination in
+                            selection = destination
+                        }
+                    )
+                case .duplicates:
+                    DuplicatesView(
+                        store: store,
+                        onNavigate: { destination in
+                            selection = destination
+                        }
+                    )
                 }
             }
             .frame(minWidth: 620, minHeight: 460)
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    if store.preferences.isAppLockEnabled {
+                        Button {
+                            store.lockApp()
+                        } label: {
+                            Label("Lock Sutra", systemImage: "lock")
+                        }
+                        .help("Lock the Sutra interface")
+                    }
+
                     Button {
                         onOpenSearchOverlay()
                     } label: {
@@ -146,6 +167,11 @@ struct MainWindowView: View {
             selection = requested
             store.requestedSidebarSection = nil
         }
+        .overlay {
+            if store.isAppLocked {
+                AppLockOverlayView(store: store)
+            }
+        }
     }
 
     private var sidebarBrandFooter: some View {
@@ -175,33 +201,5 @@ struct MainWindowView: View {
             .padding(.bottom, 10)
         }
         .background(.bar)
-    }
-
-    private func plannedMilestoneView(for section: MainSidebarSection) -> some View {
-        ContentUnavailableView {
-            Label(section.rawValue, systemImage: section.symbolName)
-        } description: {
-            VStack(spacing: 8) {
-                SutraBadgePill(
-                    text: "Scheduled Milestone",
-                    symbolName: "clock",
-                    tint: SutraTheme.copperAccent
-                )
-                Text(
-                    "\(section.rawValue) is planned for an upcoming milestone with review-first controls. Use Locations and Search now to index folders and inspect local metadata."
-                )
-            }
-        } actions: {
-            HStack(spacing: 10) {
-                Button("Open Search Overlay") {
-                    onOpenSearchOverlay()
-                }
-                .buttonStyle(.borderedProminent)
-
-                Button("Go to Locations") {
-                    selection = .locations
-                }
-            }
-        }
     }
 }

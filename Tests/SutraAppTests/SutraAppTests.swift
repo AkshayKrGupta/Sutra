@@ -1,8 +1,12 @@
 import Foundation
+import SutraAuthentication
+import SutraFileOperations
 import SutraFileSystem
 import SutraIPC
+import SutraIntelligence
 import SutraPersistence
 import SutraProcessing
+import SutraSimilarity
 import Testing
 
 @testable import Sutra
@@ -239,5 +243,74 @@ struct SutraAppTests {
         #expect(requests.contains(.addScanRoot(path: folder.path(percentEncoded: false))))
         #expect(requests.contains(.pauseProcessing))
         #expect(requests.contains(.resumeProcessing))
+    }
+
+    @Test(
+        "App store M6 coordinates duplicates, safe Trash/Restore, organizer proposals, and App Lock"
+    )
+    @MainActor
+    func storeM6DuplicatesOrganizerAndAppLock() async throws {
+        struct MockLockEvaluator: LocalAuthenticationEvaluating {
+            func evaluateDeviceOwnerAuthentication(localizedReason: String) async throws {}
+        }
+
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraAppM6Tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Workspace", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let copy1 = folder.appending(path: "receipt-1.txt")
+        let copy2 = folder.appending(path: "receipt-2.txt")
+        try Data("duplicate receipt bytes".utf8).write(to: copy1)
+        try Data("duplicate receipt bytes".utf8).write(to: copy2)
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            lockService: AppLockService(evaluator: MockLockEvaluator())
+        )
+        await store.addAndScanFolder(at: folder)
+
+        // Exact duplicates + non-keep selection
+        await store.analyzeDuplicates()
+        #expect(store.duplicateReport?.exactGroups.count == 1)
+        store.selectNonKeepExactDuplicates()
+        #expect(store.selectedDuplicateFileIDs.count == 1)
+
+        // Move selected duplicate to Trash, then restore from journal
+        await store.moveSelectedDuplicatesToTrash()
+        #expect(store.operationJournal.count == 1)
+        #expect(store.activeFileCount == 1)
+
+        if let trashedEntry = store.operationJournal.first {
+            defer {
+                if let trashStr = trashedEntry.trashURLString, let url = URL(string: trashStr) {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            await store.restoreJournalEntry(trashedEntry)
+            #expect(store.activeFileCount == 2)
+        }
+
+        // Organizer proposal
+        await store.analyzeOrganizerFolder()
+        #expect(store.organizerProposal?.totalFiles == 2)
+        #expect(
+            store.organizerProposal?.suggestedCategories.contains {
+                $0.category == "Finance & Receipts"
+            } == true
+        )
+
+        // Optional App Lock lock/unlock lifecycle
+        store.setAppLockEnabled(true)
+        store.lockApp()
+        #expect(store.isAppLocked)
+        await store.unlockApp()
+        #expect(!store.isAppLocked)
     }
 }
