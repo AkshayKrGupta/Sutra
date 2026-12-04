@@ -484,4 +484,45 @@ struct SutraCLITests {
             #expect(FileManager.default.fileExists(atPath: dupB.path(percentEncoded: false)))
         }
     }
+
+    @Test(
+        "CLI reset previews dry-run and clears local database on --apply without touching user files"
+    )
+    func cliResetDryRunAndApply() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let docs = base.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        let original = docs.appending(path: "important.txt")
+        try Data("original user document".utf8).write(to: original)
+
+        let scan = await SutraCommandRunner.run(
+            arguments: ["sutra", "scan", docs.path(percentEncoded: false)],
+            storagePaths: paths
+        )
+        #expect(scan.exitCode == .success)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: paths.databaseFileURL.path(percentEncoded: false)))
+
+        let dryReset = await SutraCommandRunner.run(
+            arguments: ["sutra", "reset", "--json"],
+            storagePaths: paths
+        )
+        #expect(dryReset.exitCode == .success)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: paths.databaseFileURL.path(percentEncoded: false)))
+
+        let applyReset = await SutraCommandRunner.run(
+            arguments: ["sutra", "reset", "--apply", "--json"],
+            storagePaths: paths
+        )
+        #expect(applyReset.exitCode == .success)
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: paths.databaseFileURL.path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: original.path(percentEncoded: false)))
+    }
 }

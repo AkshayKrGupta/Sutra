@@ -104,4 +104,71 @@ struct SutraConfigurationTests {
             #expect(error.userMessage.contains("preferences.json"))
         }
     }
+
+    @Test("SutraLocalDataMaintenance dry-run and apply clean only Sutra-owned artifacts")
+    func localDataMaintenanceReset() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(
+                path: "SutraResetTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let userFolder = tempDir.appending(path: "UserDocuments", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: userFolder, withIntermediateDirectories: true)
+        let userFile = userFolder.appending(path: "keep-me.txt")
+        try Data("user file".utf8).write(to: userFile)
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: tempDir.appending(path: "AppSupport"),
+            cachesDirectory: tempDir.appending(path: "Caches")
+        )
+        try FileManager.default.createDirectory(
+            at: storage.databaseDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: storage.cachesDirectory, withIntermediateDirectories: true)
+        try Data("db".utf8).write(to: storage.databaseFileURL)
+        try SutraPreferencesStore(storagePaths: storage).save(.default)
+
+        // Dry run keeps everything in place.
+        let dryReport = try SutraLocalDataMaintenance.resetLocalData(
+            storagePaths: storage,
+            includePreferences: false,
+            apply: false
+        )
+        #expect(!dryReport.applied)
+        #expect(dryReport.targetPaths.count == 2)
+        #expect(dryReport.removedPaths.isEmpty)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: storage.databaseFileURL.path(percentEncoded: false)))
+
+        // Apply without preferences deletes database/caches while keeping preferences.json & user files.
+        let indexOnlyReset = try SutraLocalDataMaintenance.resetLocalData(
+            storagePaths: storage,
+            includePreferences: false,
+            apply: true
+        )
+        #expect(indexOnlyReset.applied)
+        #expect(indexOnlyReset.removedPaths.count == 2)
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: storage.databaseFileURL.path(percentEncoded: false)))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: SutraPreferencesStore(storagePaths: storage).fileURL.path(
+                    percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: userFile.path(percentEncoded: false)))
+
+        // Apply with includePreferences removes preferences.json too, still never touching user files.
+        let fullReset = try SutraLocalDataMaintenance.resetLocalData(
+            storagePaths: storage,
+            includePreferences: true,
+            apply: true
+        )
+        #expect(fullReset.removedPaths.count == 1)
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: SutraPreferencesStore(storagePaths: storage).fileURL.path(
+                    percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: userFile.path(percentEncoded: false)))
+    }
 }

@@ -31,6 +31,8 @@ final class SutraAppStore {
     var skippedJobCount: Int = 0
     var selectedRootFilterID: UUID?
     var selectedStatusFilter: FileStatus?
+    var hasMoreFiles: Bool = false
+    var isLoadingMoreFiles: Bool = false
     var searchQueryText: String = ""
     var selectedSearchScope: SearchSourceScope = .all
     var searchResponse: SearchResponse?
@@ -328,27 +330,66 @@ final class SutraAppStore {
         }
     }
 
-    func reloadFiles() async {
+    func reloadFiles(pageSize: Int = 500) async {
         do {
             guard let db = try openReadOnlyDatabaseIfPresent() else {
                 files = []
+                hasMoreFiles = false
                 return
             }
             let rootFilter = selectedRootFilterID
             let statusFilter = selectedStatusFilter
-            files = try await db.read { conn in
+            let fetched = try await db.read { conn in
                 try IndexedFileRepository.listSummaries(
                     rootID: rootFilter,
                     status: statusFilter,
-                    limit: 500,
+                    limit: pageSize + 1,
+                    offset: 0,
                     on: conn
                 )
             }
+            hasMoreFiles = fetched.count > pageSize
+            files = Array(fetched.prefix(pageSize))
         } catch {
             recordError(
                 error,
                 fallbackCode: .databaseFailure,
                 fallbackMessage: "Failed to load stored file metadata."
+            )
+        }
+    }
+
+    func loadMoreFiles(pageSize: Int = 500) async {
+        guard !isLoadingMoreFiles, hasMoreFiles else { return }
+        isLoadingMoreFiles = true
+        defer { isLoadingMoreFiles = false }
+
+        do {
+            guard let db = try openReadOnlyDatabaseIfPresent() else {
+                hasMoreFiles = false
+                return
+            }
+            let rootFilter = selectedRootFilterID
+            let statusFilter = selectedStatusFilter
+            let currentOffset = files.count
+            let fetched = try await db.read { conn in
+                try IndexedFileRepository.listSummaries(
+                    rootID: rootFilter,
+                    status: statusFilter,
+                    limit: pageSize + 1,
+                    offset: currentOffset,
+                    on: conn
+                )
+            }
+            hasMoreFiles = fetched.count > pageSize
+            let nextPage = Array(fetched.prefix(pageSize))
+            let existingIDs = Set(files.map(\.id))
+            files.append(contentsOf: nextPage.filter { !existingIDs.contains($0.id) })
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Failed to load additional stored files."
             )
         }
     }
@@ -690,6 +731,7 @@ final class SutraAppStore {
         failedOrSkippedJobs = []
         failedJobFiles = [:]
         files = []
+        hasMoreFiles = false
         recentSessions = []
     }
 
@@ -758,7 +800,8 @@ final class SutraAppStore {
             let files = try IndexedFileRepository.listSummaries(
                 rootID: rootFilter,
                 status: statusFilter,
-                limit: 500,
+                limit: 501,
+                offset: 0,
                 on: conn
             )
             let sessions = try ScanSessionRepository.listRecent(limit: 25, on: conn)
@@ -775,7 +818,8 @@ final class SutraAppStore {
         self.roots = snapshot.1
         self.failedOrSkippedJobs = snapshot.2
         self.failedJobFiles = snapshot.3
-        self.files = snapshot.4
+        self.hasMoreFiles = snapshot.4.count > 500
+        self.files = Array(snapshot.4.prefix(500))
         self.recentSessions = snapshot.5
         self.operationJournal = snapshot.6
 
@@ -1040,6 +1084,54 @@ final class SutraAppStore {
         guard !isScanning, !isAppLocked else { return }
         await refreshHelperStatus()
         await refreshFromDatabase(fallbackMessage: "Unable to refresh index summary.")
+    }
+
+    func resetLocalIndex(includePreferences: Bool = false) async {
+        guard !isScanning, !isPerformingFileOperation else { return }
+        errorMessage = nil
+        statusMessage = nil
+
+        if helperStatus.state == .running || helperStatus.state == .enabled
+            || helperStatus.state == .approved
+        {
+            _ = try? await helperController.setEnabled(false)
+            await refreshHelperStatus()
+        }
+
+        do {
+            let report = try SutraLocalDataMaintenance.resetLocalData(
+                storagePaths: storagePaths,
+                includePreferences: includePreferences,
+                apply: true
+            )
+            clearLoadedState()
+            selectedRootFilterID = nil
+            selectedStatusFilter = nil
+            selectedInspection = nil
+            searchResponse = nil
+            duplicateReport = nil
+            selectedDuplicateFileIDs.removeAll()
+            organizerProposal = nil
+            selectedOrganizerRootID = nil
+            operationJournal = []
+            if includePreferences {
+                preferences = .default
+                onboardingState = OnboardingState()
+                isAppLocked = false
+                appLockError = nil
+                applyAppAppearance(preferences.appearanceMode)
+            }
+            statusMessage =
+                report.removedPaths.isEmpty
+                ? "Local Sutra index was already empty."
+                : "Cleared Sutra local index and caches. Original user files were not touched."
+        } catch {
+            recordError(
+                error,
+                fallbackCode: .configurationFailure,
+                fallbackMessage: "Failed to reset local Sutra index data."
+            )
+        }
     }
 
     func unlockApp() async {

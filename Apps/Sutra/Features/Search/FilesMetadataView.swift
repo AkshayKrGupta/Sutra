@@ -180,12 +180,14 @@ struct FilesMetadataView: View {
         if let response = store.searchResponse, isShowingSearchResults {
             return "\(response.totalMatchedCount) match(es) • \(response.durationMilliseconds) ms"
         }
-        if store.selectedRootFilterID == nil,
-            store.selectedStatusFilter == nil,
-            store.files.count >= 500,
-            store.activeFileCount > store.files.count
-        {
-            return "Showing first \(store.files.count) of \(store.activeFileCount)"
+        if store.hasMoreFiles {
+            if store.selectedRootFilterID == nil,
+                store.selectedStatusFilter == nil,
+                store.activeFileCount > store.files.count
+            {
+                return "\(store.files.count) of \(store.activeFileCount) loaded"
+            }
+            return "\(store.files.count)+ loaded"
         }
         return "\(store.files.count) shown"
     }
@@ -236,24 +238,48 @@ struct FilesMetadataView: View {
                 }
             }
         } else {
-            List(store.files, selection: $selectedFileID) { summary in
-                FileResultRow(
-                    file: summary.file,
-                    snippet: nil,
-                    matchBadge: nil,
-                    symbolName: SearchMatchFormatting.fileSymbolName(for: summary.file)
-                )
-                .tag(summary.id)
-                .contextMenu {
-                    fileContextMenu(for: summary.file)
+            VStack(spacing: 0) {
+                List(store.files, selection: $selectedFileID) { summary in
+                    FileResultRow(
+                        file: summary.file,
+                        snippet: nil,
+                        matchBadge: nil,
+                        symbolName: SearchMatchFormatting.fileSymbolName(for: summary.file)
+                    )
+                    .tag(summary.id)
+                    .contextMenu {
+                        fileContextMenu(for: summary.file)
+                    }
                 }
-            }
-            .focused($isResultsListFocused)
-            .onKeyPress(.space) {
-                handleListQuickLook()
-            }
-            .onKeyPress(.return) {
-                handleListOpen()
+                .focused($isResultsListFocused)
+                .onKeyPress(.space) {
+                    handleListQuickLook()
+                }
+                .onKeyPress(.return) {
+                    handleListOpen()
+                }
+
+                if store.hasMoreFiles {
+                    Divider()
+                    HStack {
+                        Text(
+                            store.selectedRootFilterID == nil && store.selectedStatusFilter == nil
+                                ? "Showing \(store.files.count) of \(store.activeFileCount) prepared files"
+                                : "Showing \(store.files.count) files"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(store.isLoadingMoreFiles ? "Loading…" : "Load More") {
+                            Task { await store.loadMoreFiles() }
+                        }
+                        .controlSize(.small)
+                        .disabled(store.isLoadingMoreFiles)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+                }
             }
         }
     }

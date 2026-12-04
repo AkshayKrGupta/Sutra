@@ -36,6 +36,7 @@ struct OnboardingView: View {
                         Image(systemName: "folder.badge.plus")
                             .foregroundStyle(SutraTheme.copperAccent)
                             .frame(width: 22)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 6) {
                             Text("1. Choose Your First Folder")
                                 .font(.headline)
@@ -61,6 +62,7 @@ struct OnboardingView: View {
                         Image(systemName: "command")
                             .foregroundStyle(SutraTheme.copperAccent)
                             .frame(width: 22)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 6) {
                             Text("2. Floating Search Shortcut (Optional)")
                                 .font(.headline)
@@ -92,6 +94,7 @@ struct OnboardingView: View {
                             Image(systemName: store.preferences.appearanceMode.symbolName)
                                 .foregroundStyle(SutraTheme.copperAccent)
                                 .frame(width: 22)
+                                .accessibilityHidden(true)
                             Text("3. Appearance")
                                 .font(.headline)
                             Spacer()
@@ -184,6 +187,7 @@ struct OnboardingView: View {
             Image(systemName: symbol)
                 .foregroundStyle(SutraTheme.copperAccent)
                 .frame(width: 22)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.headline)
@@ -193,5 +197,6 @@ struct OnboardingView: View {
             }
             Spacer()
         }
+        .accessibilityElement(children: .combine)
     }
 }

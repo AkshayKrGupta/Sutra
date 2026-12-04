@@ -398,5 +398,27 @@ struct SutraAppTests {
         #expect(!store.isAppLocked)
         store.handleSystemWillSleep()
         #expect(store.isAppLocked)
+
+        // Add additional files to test incremental pagination and clean index reset.
+        try Data("alpha".utf8).write(to: dropFolder.appending(path: "a.txt"))
+        try Data("beta".utf8).write(to: dropFolder.appending(path: "b.txt"))
+        await store.scanAllRoots()
+        #expect(store.activeFileCount == 3)
+
+        await store.reloadFiles(pageSize: 2)
+        #expect(store.files.count == 2)
+        #expect(store.hasMoreFiles)
+        await store.loadMoreFiles(pageSize: 2)
+        #expect(store.files.count == 3)
+        #expect(!store.hasMoreFiles)
+
+        await store.resetLocalIndex(includePreferences: false)
+        #expect(store.activeFileCount == 0)
+        #expect(store.roots.isEmpty)
+        #expect(!store.hasMoreFiles)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: dropFolder.appending(path: "a.txt").path(percentEncoded: false))
+        )
     }
 }

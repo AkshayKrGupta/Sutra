@@ -11,6 +11,7 @@ struct SettingsView: View {
 
     @State private var isRecordingShortcut = false
     @State private var eventMonitor: Any?
+    @State private var isResetConfirmationPresented = false
 
     var body: some View {
         Form {
@@ -251,6 +252,21 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Local Data & Maintenance") {
+                Button("Reset Local Index & Caches…", role: .destructive) {
+                    isResetConfirmationPresented = true
+                }
+                .disabled(store.isScanning || store.isPerformingFileOperation)
+                .accessibilityHint(
+                    "Clears Sutra's local SQLite index and caches without touching original files")
+
+                Text(
+                    "Clears Sutra's local SQLite database and caches so you can start fresh. Original user files and folders on disk are never touched."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
             Section("About Sutra") {
                 HStack(spacing: 12) {
                     SutraWordmarkView(style: .compact)
@@ -270,6 +286,19 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+        .alert(
+            "Reset Local Index & Caches?",
+            isPresented: $isResetConfirmationPresented
+        ) {
+            Button("Reset Index & Caches", role: .destructive) {
+                Task { await store.resetLocalIndex(includePreferences: false) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This removes Sutra's local SQLite index and caches and disables the background helper if active. Your original files and folders are never modified or deleted."
+            )
+        }
         .onDisappear {
             stopRecorder()
         }

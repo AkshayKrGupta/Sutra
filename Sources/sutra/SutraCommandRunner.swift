@@ -337,6 +337,13 @@ public enum SutraCommandRunner {
                 storagePaths: storagePaths,
                 fileManager: fileManager
             )
+        case "reset":
+            return await handleReset(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager,
+                helperController: resolvedHelper
+            )
         default:
             return CLIRunResult(
                 exitCode: .invalidArguments,
@@ -1924,6 +1931,76 @@ public enum SutraCommandRunner {
         }
     }
 
+    // MARK: - reset
+
+    private static func handleReset(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
+    ) async -> CLIRunResult {
+        let wantsJSON = arguments.contains("--json")
+        let apply = arguments.contains("--apply")
+        let includePreferences = arguments.contains("--include-preferences")
+        let unsupported = arguments.filter {
+            $0 != "--json" && $0 != "--apply" && $0 != "--include-preferences"
+        }
+        guard unsupported.isEmpty else {
+            return CLIRunResult(
+                exitCode: .invalidArguments,
+                stderr:
+                    "Unsupported option(s) for 'reset': \(unsupported.joined(separator: ", "))\n"
+            )
+        }
+
+        return await runWithDatabaseErrors(
+            command: "reset",
+            asJSON: wantsJSON,
+            fallbackCode: .configurationFailure,
+            fallbackMessage: "Failed to reset local Sutra index data."
+        ) {
+            if apply, let helperController {
+                let status = await helperController.currentStatus()
+                if status.state == .running || status.state == .enabled || status.state == .approved
+                {
+                    _ = try? await helperController.setEnabled(false)
+                }
+            }
+
+            let report = try SutraLocalDataMaintenance.resetLocalData(
+                storagePaths: storagePaths,
+                includePreferences: includePreferences,
+                apply: apply,
+                fileManager: fileManager
+            )
+            if wantsJSON {
+                return encodeJSON(command: "reset", payload: report)
+            }
+            if !apply {
+                if report.targetPaths.isEmpty {
+                    return CLIRunResult(
+                        exitCode: .success,
+                        stdout: "No local Sutra index or cache data found to remove.\n"
+                    )
+                }
+                let lines =
+                    [
+                        "Dry run — pass '--apply' to remove Sutra-owned local data (user files untouched):"
+                    ]
+                    + report.targetPaths.map { "  - \($0)" }
+                return CLIRunResult(
+                    exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+            }
+
+            let lines =
+                report.removedPaths.isEmpty
+                ? ["No local Sutra data existed to remove."]
+                : ["Removed Sutra local data (user files untouched):"]
+                    + report.removedPaths.map { "  - \($0)" }
+            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        }
+    }
+
     // MARK: - Helpers
 
     private static func withErrorHandling(
@@ -2142,6 +2219,8 @@ public enum SutraCommandRunner {
               resume [--json]                   Resume automatic indexing in saved preferences
               config [--reset-shortcut] [--json]
                                                 Inspect or update local configuration preferences
+              reset [--include-preferences] [--apply] [--json]
+                                                Preview (--apply to remove) local Sutra index and caches
               doctor [--json]                   Run local database and diagnostic checks
               version                           Print version information
               help                              Show this help message

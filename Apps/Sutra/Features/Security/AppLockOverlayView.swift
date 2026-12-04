@@ -19,6 +19,7 @@ struct AppLockOverlayView: View {
                     Image(systemName: "lock.shield")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(SutraTheme.copperAccent)
+                        .accessibilityHidden(true)
 
                     Text("Sutra is Locked")
                         .font(.title2.weight(.semibold))
@@ -45,6 +46,7 @@ struct AppLockOverlayView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
+                    .accessibilityHint("Authenticates with Touch ID or your macOS password")
 
                     Text(
                         "Security note: App Lock protects the macOS GUI view only. It does not encrypt the SQLite index or lock the `sutra` CLI."
