@@ -26,6 +26,8 @@ enum SearchMatchFormatting {
             return "questionmark.circle"
         case .inaccessible:
             return "lock.circle"
+        case .trashed:
+            return "trash"
         }
     }
 

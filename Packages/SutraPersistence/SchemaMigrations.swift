@@ -16,7 +16,7 @@ public struct SQLiteMigration: Sendable {
 
 /// Manages ordered, transactional SQLite schema migrations (`PID/TECHNICAL_DESIGN.md` section 7).
 public enum SchemaMigrations {
-    public static let latestVersion = 3
+    public static let latestVersion = 4
 
     public static let all: [SQLiteMigration] = [
         SQLiteMigration(
@@ -202,6 +202,53 @@ public enum SchemaMigrations {
                     ''
                 FROM files f
                 WHERE f.status = 'active';
+                """
+        ),
+        SQLiteMigration(
+            version: 4,
+            name: "m6_similarity_insights_and_operations",
+            sql: """
+                CREATE TABLE IF NOT EXISTS file_hashes (
+                    file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+                    file_revision_token TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    sha256_hex TEXT NOT NULL,
+                    dhash_hex TEXT,
+                    feature_print_data BLOB,
+                    computed_at REAL NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_file_hashes_sha256
+                    ON file_hashes(size_bytes, sha256_hex);
+
+                CREATE TABLE IF NOT EXISTS file_insights (
+                    file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+                    category TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    suggested_tags_json TEXT NOT NULL,
+                    provider_kind TEXT NOT NULL,
+                    file_revision_token TEXT NOT NULL,
+                    generated_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS file_operations_journal (
+                    id TEXT PRIMARY KEY,
+                    batch_id TEXT NOT NULL,
+                    operation_kind TEXT NOT NULL,
+                    file_id TEXT REFERENCES files(id) ON DELETE SET NULL,
+                    filename TEXT NOT NULL,
+                    source_path TEXT NOT NULL,
+                    destination_path TEXT,
+                    trash_url TEXT,
+                    expected_revision_token TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    error_detail TEXT,
+                    created_at REAL NOT NULL,
+                    completed_at REAL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_file_ops_journal_created
+                    ON file_operations_journal(created_at DESC);
                 """
         ),
     ]

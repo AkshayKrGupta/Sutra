@@ -25,6 +25,8 @@ public enum SutraErrorCode: String, Sendable, Codable, Equatable {
     case ipcUnavailable = "SUTRA-4001"
     case ipcVersionMismatch = "SUTRA-4002"
     case unsupportedOperation = "SUTRA-5001"
+    case operationConflict = "SUTRA-5002"
+    case authenticationFailed = "SUTRA-6001"
     case internalFailure = "SUTRA-9001"
 }
 
@@ -48,7 +50,7 @@ public struct SutraError: Error, Sendable, Equatable, CustomStringConvertible {
         switch code {
         case .invalidInput:
             return .invalidArguments
-        case .permissionDenied, .rootOutsideScope:
+        case .permissionDenied, .rootOutsideScope, .authenticationFailed:
             return .permissionDenied
         case .indexUnavailable:
             return .indexUnavailable
@@ -56,7 +58,7 @@ public struct SutraError: Error, Sendable, Equatable, CustomStringConvertible {
             return .unsupportedOperation
         case .configurationFailure, .databaseFailure, .writerLockUnavailable, .extractionFailed,
             .archiveLimitExceeded, .ocrFailed, .ipcUnavailable, .ipcVersionMismatch,
-            .internalFailure:
+            .operationConflict, .internalFailure:
             return .generalError
         }
     }

@@ -395,4 +395,87 @@ struct SutraPersistenceTests {
         #expect(snapshot.fts5Available)
         #expect(snapshot.indexedSearchDocumentCount == 0)
     }
+
+    @Test("Schema v4 stores hashes, insights, and operation journal entries with revision guards")
+    func m6RepositoriesAndRevisionGuards() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "SutraM6Persist-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let dbURL = dir.appending(path: "sutra.sqlite")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/m6", displayName: "m6")
+        let file = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "200:1"),
+            path: "/tmp/m6/photo.png",
+            filename: "photo.png",
+            fileExtension: "png",
+            uti: "public.png",
+            sizeBytes: 200,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+
+        let hashRecord = FileHashRecord(
+            fileID: file.id,
+            fileRevisionToken: "200:1",
+            sizeBytes: 200,
+            sha256Hex: "abc123",
+            dHashHex: "00000000000000ff",
+            featurePrintData: Data([1, 2, 3])
+        )
+        let insight = FileInsightRecord(
+            fileID: file.id,
+            category: "Images & Scans",
+            summary: "Receipt scan from coffee shop.",
+            suggestedTags: ["receipt", "coffee"],
+            providerKind: "deterministic",
+            fileRevisionToken: "200:1"
+        )
+        let journal = FileOperationJournalEntry(
+            operationKind: .moveToTrash,
+            fileID: file.id,
+            filename: file.filename,
+            sourcePath: file.path,
+            trashURLString: "file:///Users/example/.Trash/photo.png",
+            expectedRevisionToken: "200:1",
+            status: .completed,
+            completedAt: Date()
+        )
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            try IndexedFileRepository.upsert(file, metadata: nil, on: conn)
+            try FileHashRepository.upsert(hashRecord, on: conn)
+            try FileInsightRepository.upsert(insight, on: conn)
+            try FileOperationJournalRepository.insert(journal, on: conn)
+        }
+
+        let (matchedHash, staleHash, loadedInsight, recentOps) = try await db.read { conn in
+            let mh = try FileHashRepository.find(
+                fileID: file.id, matchingRevision: "200:1", on: conn)
+            let sh = try FileHashRepository.find(
+                fileID: file.id, matchingRevision: "200:2", on: conn)
+            let ins = try FileInsightRepository.find(
+                fileID: file.id, matchingRevision: "200:1", on: conn)
+            let ops = try FileOperationJournalRepository.listRecent(limit: 10, on: conn)
+            return (mh, sh, ins, ops)
+        }
+
+        #expect(matchedHash?.sha256Hex == "abc123")
+        #expect(staleHash == nil)
+        #expect(loadedInsight?.suggestedTags == ["receipt", "coffee"])
+        #expect(recentOps.count == 1)
+        #expect(recentOps.first?.status == .completed)
+
+        try await db.write { conn in
+            try FileOperationJournalRepository.updateStatus(
+                id: journal.id, status: .restored, on: conn)
+        }
+        let updated = try await db.read { conn in
+            try FileOperationJournalRepository.find(id: journal.id, on: conn)
+        }
+        #expect(updated?.status == .restored)
+    }
 }

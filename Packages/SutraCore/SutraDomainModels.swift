@@ -51,6 +51,7 @@ public enum FileStatus: String, Sendable, Codable, Equatable {
     case active
     case missing
     case inaccessible
+    case trashed
 }
 
 /// Stable file identity and revision attributes (`PID/ARCHITECTURE.md` section 7).
