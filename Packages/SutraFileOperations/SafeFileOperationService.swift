@@ -301,14 +301,8 @@ public struct SafeFileOperationService: Sendable {
 
     private func validateLiveIdentityAndScope(file: IndexedFile, root: ScanRoot) throws {
         let sourceURL = URL(fileURLWithPath: file.path)
-        let normalizedSource = SutraStoragePaths.normalizedPath(
-            for: sourceURL, resolvingSymlinks: true)
-        let normalizedRoot = SutraStoragePaths.normalizedPath(
-            for: URL(fileURLWithPath: root.path, isDirectory: true),
-            resolvingSymlinks: true
-        )
-        let rootPrefix = normalizedRoot.hasSuffix("/") ? normalizedRoot : normalizedRoot + "/"
-        guard normalizedSource == normalizedRoot || normalizedSource.hasPrefix(rootPrefix) else {
+        let rootURL = URL(fileURLWithPath: root.path, isDirectory: true)
+        guard SutraStoragePaths.isURL(sourceURL, insideDirectory: rootURL) else {
             throw SutraError(
                 code: .rootOutsideScope,
                 userMessage: "'\(file.filename)' resolves outside its registered folder boundary."

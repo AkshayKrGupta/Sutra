@@ -22,6 +22,9 @@ struct SutraIPCTests {
             .readActivity(limit: 25),
             .moveToTrash(fileIDs: [rootID]),
             .restoreOperation(operationID: rootID, allowCollisionRename: false),
+            .retryFailedJobs,
+            .analyzeDuplicates(rootID: rootID, forceRecompute: false),
+            .analyzeOrganizer(rootID: nil),
         ]
 
         let encoder = JSONEncoder()

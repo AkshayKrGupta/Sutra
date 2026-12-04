@@ -222,7 +222,7 @@ public enum FileReconciler {
                     statusUpdates.append((fileID: record.id, status: .inaccessible))
                 }
             } else {
-                if record.status != .missing {
+                if record.status != .missing && record.status != .trashed {
                     deletedCount += 1
                     statusUpdates.append((fileID: record.id, status: .missing))
                 }

@@ -212,4 +212,37 @@ struct SutraFileSystemTests {
         }
         #expect(detected)
     }
+
+    @Test("FileReconciler preserves trashed status instead of overwriting with missing on rescan")
+    func reconcilerPreservesTrashedStatus() async throws {
+        let (workspace, storagePaths) = try makeSandbox()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let rootDir = workspace.appending(path: "UserFolder", directoryHint: .isDirectory)
+        let trashedFile = rootDir.appending(path: "trashed.txt")
+        try Data("to be trashed".utf8).write(to: trashedFile)
+
+        let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+        let service = FolderScanService(database: db, storagePaths: storagePaths)
+        let root = try await service.addRoot(at: rootDir)
+        _ = try await service.scanRoot(id: root.id)
+
+        let filesBefore = try await db.read { conn in
+            try IndexedFileRepository.listFiles(forRootID: root.id, on: conn)
+        }
+        let target = try #require(filesBefore.first)
+        try await db.write { conn in
+            try IndexedFileRepository.updateStatus(
+                fileID: target.id, status: .trashed, updatedAt: Date(), on: conn)
+        }
+        try FileManager.default.removeItem(at: trashedFile)
+
+        let rescan = try await service.scanRoot(id: root.id)
+        #expect(rescan.deletedCount == 0)
+
+        let reloaded = try await db.read { conn in
+            try IndexedFileRepository.find(byID: target.id, on: conn)
+        }
+        #expect(reloaded?.status == .trashed)
+    }
 }

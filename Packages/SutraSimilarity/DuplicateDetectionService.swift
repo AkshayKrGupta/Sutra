@@ -2,7 +2,6 @@ import Foundation
 import SutraCore
 import SutraPersistence
 import SutraVision
-import UniformTypeIdentifiers
 
 /// Detects exact duplicates via size prefiltering + SHA-256, and visually similar images via
 /// perceptual `dHash` candidates + Apple Vision feature print distance (`PID/TECHNICAL_DESIGN.md` section 9).
@@ -320,12 +319,7 @@ public struct DuplicateDetectionService: Sendable {
     }
 
     static func isImageFile(_ file: IndexedFile) -> Bool {
-        if let uti = UTType(file.uti), uti.conforms(to: .image) {
-            return true
-        }
-        return [
-            "png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "bmp", "webp",
-        ].contains(file.fileExtension.lowercased())
+        SutraFileTypeClassifier.isImageFile(fileExtension: file.fileExtension, uti: file.uti)
     }
 }
 

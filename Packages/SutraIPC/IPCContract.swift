@@ -3,7 +3,7 @@ import SutraCore
 
 /// Versioned IPC contract identifier shared across GUI, helper, and CLI.
 public enum IPCContractVersion: Sendable {
-    public static let current = 3
+    public static let current = 4
 }
 
 /// Explicit background helper registration and runtime state (`PID/ARCHITECTURE.md`).
@@ -61,6 +61,9 @@ public enum IPCRequest: Sendable, Codable, Equatable {
     case readActivity(limit: Int)
     case moveToTrash(fileIDs: [UUID])
     case restoreOperation(operationID: UUID, allowCollisionRename: Bool)
+    case retryFailedJobs
+    case analyzeDuplicates(rootID: UUID?, forceRecompute: Bool)
+    case analyzeOrganizer(rootID: UUID?)
 }
 
 /// Typed IPC response envelope.
@@ -70,6 +73,8 @@ public enum IPCResponse: Sendable, Codable, Equatable {
     case searchResults(SearchResponse)
     case activity([ScanSession])
     case fileOperations([FileOperationJournalEntry])
+    case duplicateReport(DuplicateAnalysisReport)
+    case organizerProposal(FolderOrganizationProposal)
     case acknowledged(contractVersion: Int)
     case failure(code: SutraErrorCode, message: String)
 }

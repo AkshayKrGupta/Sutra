@@ -272,7 +272,8 @@ public enum SutraCommandRunner {
             return await handleQueue(
                 arguments: rest,
                 storagePaths: storagePaths,
-                fileManager: fileManager
+                fileManager: fileManager,
+                helperController: resolvedHelper
             )
         case "search":
             return await handleSearch(
@@ -284,13 +285,15 @@ public enum SutraCommandRunner {
             return await handleDuplicates(
                 arguments: rest,
                 storagePaths: storagePaths,
-                fileManager: fileManager
+                fileManager: fileManager,
+                helperController: resolvedHelper
             )
         case "organize":
             return await handleOrganize(
                 arguments: rest,
                 storagePaths: storagePaths,
-                fileManager: fileManager
+                fileManager: fileManager,
+                helperController: resolvedHelper
             )
         case "trash":
             return await handleTrash(
@@ -953,7 +956,7 @@ public enum SutraCommandRunner {
                     return CLIRunResult(
                         exitCode: .invalidArguments,
                         stderr:
-                            "Invalid status '\(arguments[index + 1])'. Expected active, missing, or inaccessible.\n"
+                            "Invalid status '\(arguments[index + 1])'. Expected active, missing, inaccessible, or trashed.\n"
                     )
                 }
                 statusFilter = parsed
@@ -1114,7 +1117,8 @@ public enum SutraCommandRunner {
     private static func handleQueue(
         arguments: [String],
         storagePaths: SutraStoragePaths,
-        fileManager: FileManager
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         var wantsJSON = false
         var failedOnly = false
@@ -1165,15 +1169,19 @@ public enum SutraCommandRunner {
                 fileManager: fileManager
             )
             if resolvedRetry {
-                let rwDB = try SutraDatabase(
-                    databaseURL: storagePaths.databaseFileURL,
-                    mode: .readWrite
-                )
-                _ = try await rwDB.write { conn in
-                    try ProcessingJobRepository.resetFailedJobs(on: conn)
+                _ = try await sendWithOptionalHelper(.retryFailedJobs, controller: helperController)
+                {
+                    let rwDB = try SutraDatabase(
+                        databaseURL: storagePaths.databaseFileURL,
+                        mode: .readWrite
+                    )
+                    _ = try await rwDB.write { conn in
+                        try ProcessingJobRepository.resetFailedJobs(on: conn)
+                    }
+                    let worker = ExtractionJobWorker(database: rwDB)
+                    _ = try await worker.processPendingJobs()
+                    return .acknowledged(contractVersion: IPCContractVersion.current)
                 }
-                let worker = ExtractionJobWorker(database: rwDB)
-                _ = try await worker.processPendingJobs()
             }
 
             let report = try await db.read { conn -> QueueStatusReport in
@@ -1476,7 +1484,8 @@ public enum SutraCommandRunner {
     private static func handleDuplicates(
         arguments: [String],
         storagePaths: SutraStoragePaths,
-        fileManager: FileManager
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         var wantsJSON = false
         var exactOnly = false
@@ -1514,12 +1523,25 @@ public enum SutraCommandRunner {
                         "Sutra database has not been initialized yet. Run 'sutra scan <folder>' first."
                 )
             }
-            let db = try SutraDatabase(
-                databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
-            let fullReport = try await DuplicateDetectionService().analyze(
-                forceRecompute: forceRecompute,
-                in: db
-            )
+            let recompute = forceRecompute
+            let response = try await sendWithOptionalHelper(
+                .analyzeDuplicates(rootID: nil, forceRecompute: recompute),
+                controller: helperController
+            ) {
+                let db = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                let report = try await DuplicateDetectionService().analyze(
+                    forceRecompute: recompute,
+                    in: db
+                )
+                return .duplicateReport(report)
+            }
+            guard case .duplicateReport(let fullReport) = response else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response during duplicate analysis."
+                )
+            }
 
             let filteredReport = DuplicateAnalysisReport(
                 exactGroups: (!similarOnly || exactOnly) ? fullReport.exactGroups : [],
@@ -1576,7 +1598,8 @@ public enum SutraCommandRunner {
     private static func handleOrganize(
         arguments: [String],
         storagePaths: SutraStoragePaths,
-        fileManager: FileManager
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
     ) async -> CLIRunResult {
         guard let subcommand = arguments.first,
             subcommand == "analyse" || subcommand == "analyze"
@@ -1601,20 +1624,13 @@ public enum SutraCommandRunner {
             asJSON: wantsJSON,
             fallbackMessage: "Folder organization analysis failed."
         ) {
-            let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-            guard fileManager.fileExists(atPath: dbPath) else {
-                throw SutraError(
-                    code: .indexUnavailable,
-                    userMessage:
-                        "Sutra database has not been initialized yet. Run 'sutra scan <folder>' first."
-                )
-            }
-            let db = try SutraDatabase(
-                databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+            let readOnlyDB = try openExistingReadOnlyDatabase(
+                storagePaths: storagePaths, fileManager: fileManager)
 
             var rootID: UUID?
             if let identifier = positional.first {
-                guard let root = try await resolveRoot(identifier: identifier, in: db) else {
+                guard let root = try await resolveRoot(identifier: identifier, in: readOnlyDB)
+                else {
                     throw SutraError(
                         code: .invalidInput,
                         userMessage:
@@ -1624,15 +1640,30 @@ public enum SutraCommandRunner {
                 rootID = root.id
             }
 
+            let targetRootID = rootID
             let prefs =
                 (try? SutraPreferencesStore(storagePaths: storagePaths).load(
                     fileManager: fileManager))
                 ?? .default
-            let proposal = try await FolderOrganizerService().analyzeFolder(
-                rootID: rootID,
-                preferences: prefs,
-                in: db
-            )
+            let response = try await sendWithOptionalHelper(
+                .analyzeOrganizer(rootID: targetRootID),
+                controller: helperController
+            ) {
+                let rwDB = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                let proposal = try await FolderOrganizerService().analyzeFolder(
+                    rootID: targetRootID,
+                    preferences: prefs,
+                    in: rwDB
+                )
+                return .organizerProposal(proposal)
+            }
+            guard case .organizerProposal(let proposal) = response else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response during Organizer analysis."
+                )
+            }
 
             if wantsJSON {
                 return encodeJSON(command: "organize.analyse", payload: proposal)

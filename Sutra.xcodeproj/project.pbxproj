@@ -55,6 +55,8 @@
 		AA0000020000000000000009 /* SutraProcessing in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000008 /* SutraProcessing */; };
 		AA0000020000000000000010 /* SutraSearch in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000009 /* SutraSearch */; };
 		AA0000020000000000000012 /* SutraFileOperations in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000010 /* SutraFileOperations */; };
+		AA0000020000000000000013 /* SutraSimilarity in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000011 /* SutraSimilarity */; };
+		AA0000020000000000000014 /* SutraIntelligence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000012 /* SutraIntelligence */; };
 		AA0000030000000000000001 /* SutraCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000005 /* SutraCLI.swift */; };
 		AA0000030000000000000002 /* SutraCommandRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000006 /* SutraCommandRunner.swift */; };
 		AA0000030000000000000003 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000001 /* SutraCore */; };
@@ -195,6 +197,8 @@
 				AA0000020000000000000009 /* SutraProcessing in Frameworks */,
 				AA0000020000000000000010 /* SutraSearch in Frameworks */,
 				AA0000020000000000000012 /* SutraFileOperations in Frameworks */,
+				AA0000020000000000000013 /* SutraSimilarity in Frameworks */,
+				AA0000020000000000000014 /* SutraIntelligence in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -521,6 +525,8 @@
 				PP0000020000000000000008 /* SutraProcessing */,
 				PP0000020000000000000009 /* SutraSearch */,
 				PP0000020000000000000010 /* SutraFileOperations */,
+				PP0000020000000000000011 /* SutraSimilarity */,
+				PP0000020000000000000012 /* SutraIntelligence */,
 			);
 			productName = SutraBackground;
 			productReference = BB0000020000000000000002 /* SutraBackground */;
@@ -1034,6 +1040,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = SutraFileOperations;
+		};
+		PP0000020000000000000011 /* SutraSimilarity */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraSimilarity;
+		};
+		PP0000020000000000000012 /* SutraIntelligence */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = PK0000010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = SutraIntelligence;
 		};
 		PP0000030000000000000001 /* SutraCore */ = {
 			isa = XCSwiftPackageProductDependency;

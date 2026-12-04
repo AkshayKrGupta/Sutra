@@ -4,9 +4,11 @@ import SutraCore
 import SutraFileOperations
 import SutraFileSystem
 import SutraIPC
+import SutraIntelligence
 import SutraPersistence
 import SutraProcessing
 import SutraSearch
+import SutraSimilarity
 
 /// Core daemon actor for `SutraBackground` owning database writes (`SQLiteWriterLease`),
 /// `FSEvents` incremental monitoring, durable job recovery, and typed XPC request dispatch.
@@ -179,6 +181,33 @@ public actor BackgroundHelperRuntime: IPCRequestHandling {
                     in: db
                 )
                 return .fileOperations([entry])
+
+            case .retryFailedJobs:
+                _ = try await db.write { conn in
+                    try ProcessingJobRepository.resetFailedJobs(on: conn)
+                }
+                if !loadPreferencesSafely().isIndexingPaused {
+                    let worker = ExtractionJobWorker(database: db)
+                    _ = try await worker.processPendingJobs()
+                }
+                return .acknowledged(contractVersion: IPCContractVersion.current)
+
+            case .analyzeDuplicates(let rootID, let forceRecompute):
+                let report = try await DuplicateDetectionService().analyze(
+                    rootID: rootID,
+                    forceRecompute: forceRecompute,
+                    in: db
+                )
+                return .duplicateReport(report)
+
+            case .analyzeOrganizer(let rootID):
+                let prefs = loadPreferencesSafely()
+                let proposal = try await FolderOrganizerService().analyzeFolder(
+                    rootID: rootID,
+                    preferences: prefs,
+                    in: db
+                )
+                return .organizerProposal(proposal)
             }
         } catch let error as SutraError {
             logger.error(error)

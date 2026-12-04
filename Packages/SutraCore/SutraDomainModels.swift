@@ -1,4 +1,19 @@
 import Foundation
+import UniformTypeIdentifiers
+
+/// Shared file-type predicates used cleanly across Similarity, GUI icons, and Search.
+public enum SutraFileTypeClassifier: Sendable {
+    public static let supportedImageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "bmp", "webp",
+    ]
+
+    public static func isImageFile(fileExtension: String, uti: String) -> Bool {
+        if let utType = UTType(uti), utType.conforms(to: .image) {
+            return true
+        }
+        return supportedImageExtensions.contains(fileExtension.lowercased())
+    }
+}
 
 /// Access state of a user-selected scan root.
 public enum RootAccessStatus: String, Sendable, Codable, Equatable {

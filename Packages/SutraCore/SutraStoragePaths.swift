@@ -65,4 +65,25 @@ public struct SutraStoragePaths: Sendable, Equatable {
         }
         return path
     }
+
+    /// Returns true when `candidatePath` equals or resides strictly within `directoryPath`
+    /// (both expected in normalized trailing-slash-free form).
+    public static func isNormalizedPath(
+        _ candidatePath: String,
+        insideNormalizedDirectory directoryPath: String
+    ) -> Bool {
+        if candidatePath == directoryPath {
+            return true
+        }
+        let prefix = directoryPath == "/" ? "/" : directoryPath + "/"
+        return candidatePath.hasPrefix(prefix)
+    }
+
+    /// Resolves symlinks and checks whether `url` lies within `directoryURL`.
+    public static func isURL(_ url: URL, insideDirectory directoryURL: URL) -> Bool {
+        isNormalizedPath(
+            normalizedPath(for: url, resolvingSymlinks: true),
+            insideNormalizedDirectory: normalizedPath(for: directoryURL, resolvingSymlinks: true)
+        )
+    }
 }

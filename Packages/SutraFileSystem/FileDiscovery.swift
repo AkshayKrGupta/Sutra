@@ -170,7 +170,6 @@ public enum DirectoryDiscoverer {
     ) -> DirectoryDiscoveryResult {
         let rootPath = SutraStoragePaths.normalizedPath(for: rootURL, resolvingSymlinks: true)
         let canonicalRoot = URL(fileURLWithPath: rootPath, isDirectory: true)
-        let rootPrefix = rootPath == "/" ? "/" : rootPath + "/"
 
         var enumOptions: FileManager.DirectoryEnumerationOptions = []
         if !options.includeHiddenFiles {
@@ -224,7 +223,12 @@ public enum DirectoryDiscoverer {
                     for: itemURL,
                     resolvingSymlinks: true
                 )
-                guard resolvedPath == rootPath || resolvedPath.hasPrefix(rootPrefix) else {
+                guard
+                    SutraStoragePaths.isNormalizedPath(
+                        resolvedPath,
+                        insideNormalizedDirectory: rootPath
+                    )
+                else {
                     if values.isDirectory == true {
                         enumerator?.skipDescendants()
                     }
