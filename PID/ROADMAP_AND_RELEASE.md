@@ -18,6 +18,12 @@ conversational AI or automatic organisation.
 | **M5** | Background helper (`ServiceManagement`, XPC, FSEvents) | Completed |
 | **M6** | Intelligence, duplicates & safe move-to-Trash operations | Completed |
 | **M7** | Release hardening (local hardening complete; packaging/signing deferred) | In Progress |
+| **M8** | Clean code & modularity refactoring (CLI, `SutraAppStore`, repositories, N+1 removal) | Planned |
+| **M9** | Search UX polish, tags & Smart Collections (`v0.2`) | Planned |
+| **M10** | Safe Organizer apply, exclusion rules, richer formats & stepped onboarding (`v0.3`) | Planned |
+| **M11** | Duplicate UX, scale optimization (`50k+` images) & at-rest security (`v0.4`) | Planned |
+| **M12** | Ask My Files (`?` mode) & hybrid semantic retrieval (`v0.5`) | Planned |
+| **M13** | Clean code governance, Swift 6 profiling & E2E test hardening | Planned |
 
 ### M0 --- Project foundation
 
@@ -121,6 +127,69 @@ occurs without explicit user approval.
 -   Release notes, checksums and documentation.
 
 **Exit criteria:** release definition of done is met.
+
+### M8 --- Clean code and modularity foundation
+
+> Full engineering specification in [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md#m8-----clean-code--modularity-foundation-refactoring-milestone).
+
+-   Decompose `Sources/sutra/SutraCommandRunner.swift` into focused per-command handlers, shared flag parsing, and formatting utilities.
+-   Split `Apps/Sutra/App/SutraAppStore.swift` into cohesive feature coordinators with protocol seams (`FolderPickerService`, `WorkspaceFileActions`) for unit testability.
+-   Split `Packages/SutraPersistence/SutraRepositories.swift` into per-aggregate repository files and add batch lookups to eliminate N+1 loops in `DuplicateDetectionService` and `FolderOrganizerService`.
+-   Unify XPC-with-writer-lease fallback helpers and establish file/function size guardrails.
+
+**Exit criteria:** all monoliths are cleanly decomposed, N+1 DB loops are removed, and coordinator unit tests pass with zero functional regressions.
+
+### M9 --- Search UX polish, tags and Smart Collections (`v0.2`)
+
+> Full specification in [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md#m9-----search-ux-polish-tags--smart-collections-v02).
+
+-   Render styled FTS5 snippet highlights (`AttributedString`), matched-page jump and full-page expansion in `FileDetailPane`, sort controls, `⌘F`, and `⌘1`--`⌘7` sidebar shortcuts.
+-   Upgrade floating search overlay with toggleable inline preview (`⌘I`), ergonomic `⌘C`/`Space` shortcuts, dynamic operator chips, and inline `>` actions (`> Pause Indexing`, `> Lock Sutra`).
+-   Expose `file_tags` and `file_insights` in GUI and `sutra tag` CLI commands.
+-   Implement Smart Collections (`smart_collections` SQLite `v5`, sidebar group, `sutra collections`).
+-   Add optional opt-in AFM natural-language query interpretation validated into `SearchQuery`.
+
+**Exit criteria:** highlighted search, overlay preview, tag editing, Smart Collections, and optional query intent work end-to-end with deterministic FTS5 search preserved.
+
+### M10 --- Safe Organizer apply, exclusions and richer formats (`v0.3`)
+
+> Full specification in [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md#m10-----safe-organizer-apply-exclusion-rules--richer-formats-v03).
+
+-   Make Folder Organizer hierarchy-aware and add checkbox review, collision resolution, and recoverable move execution via `SafeFileOperationService` and `file_operations_journal` (`sutra organize apply --apply`).
+-   Add per-root exclusion globs (`node_modules`, `.git`, custom rules) respected by `FileDiscovery` and `FSEvents`.
+-   Add Apple iWork (`.pages`, `.numbers`, `.key`), `.eml`, and bounded non-recursive archive table-of-contents indexing.
+-   Convert `OnboardingView` into a 4-step wizard and add live scan/extraction progress strips and per-root index metrics.
+
+**Exit criteria:** Organizer moves are reviewable, journaled, and undoable; exclusion rules and new format extractors pass deterministic tests.
+
+### M11 --- Duplicate UX, scale optimization and at-rest security (`v0.4`)
+
+> Full specification in [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md#m11-----duplicate-ux-scale-optimization--at-rest-security-v04).
+
+-   Replace $O(N^2)$ image similarity matching in `DuplicateDetectionService` with multi-table Hamming/LSH bucketing for `50,000+` images and benchmark `100,000`-file query performance.
+-   Add configurable Smart Keep rules (Newest, Oldest, Highest Resolution, Shortest Path) for Exact/Near-Duplicate groups, side-by-side metadata diff + loupe comparison, and an immediate Trash Undo toast.
+-   Evaluate optional SQLite at-rest encryption (ADR + Keychain key management) and add `sutra completions` for `zsh`/`bash`/`fish`.
+
+**Exit criteria:** scale benchmarks, enhanced duplicate review UX, shell completions, and DB encryption decision/implementation are verified.
+
+### M12 --- Ask My Files (`?` mode) and hybrid semantic retrieval (`v0.5`)
+
+> Full specification in [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md#m12-----ask-my-files--mode--hybrid-semantic-retrieval-v05).
+
+-   Add page-aligned chunking (`content_chunks`) and local semantic embeddings (`NaturalLanguage` + `Accelerate`) fused with FTS5 BM25 via Reciprocal Rank Fusion.
+-   Activate `?` prefix in the Search Overlay, add the Ask My Files sidebar view, and add `sutra ask`.
+-   Enforce strict AFM grounding against retrieved chunks with validated, clickable file + page citations and a deterministic passage-retrieval fallback when AFM is unavailable.
+
+**Exit criteria:** `?` mode, Ask My Files view, and `sutra ask` provide verified page-cited answers locally without fabricating paths or citations.
+
+### M13 --- Clean code governance, profiling and E2E test hardening
+
+> Full specification in [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md#m13-----clean-code-governance-profiling--e2e-test-hardening).
+
+-   Add CI file-size/complexity checks alongside module boundary and `swift-format lint --strict` gates.
+-   Expand `SutraAppTests` coordinator/overlay unit coverage, live XPC helper + `FSEvents` integration tests, `100k`-file performance regression gates, and programmatic VoiceOver/appearance audits.
+
+**Exit criteria:** automated quality, concurrency, scale, and accessibility gates cover M0--M12 end-to-end.
 
 ## 3. MVP / v0.1 release scope
 

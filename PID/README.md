@@ -48,7 +48,10 @@ outstanding. Do not represent the name as legally cleared.
     model, screens, design system, accessibility and onboarding.
 5.  [`ROADMAP_AND_RELEASE.md`](ROADMAP_AND_RELEASE.md) --- milestones,
     MVP scope, release engineering and definition of done.
-6.  [`ADRs.md`](ADRs.md) --- decisions and constraints that coding
+6.  [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md) --- detailed
+    post-v0.1 roadmap covering clean-code refactoring, UI/UX upgrades,
+    Smart Collections, Organizer Apply, and Ask My Files.
+7.  [`ADRs.md`](ADRs.md) --- decisions and constraints that coding
     assistants must preserve.
 
 ## Non-negotiable product constraints
