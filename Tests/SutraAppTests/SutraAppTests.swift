@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SutraAuthentication
 import SutraFileOperations
@@ -322,5 +323,80 @@ struct SutraAppTests {
         #expect(store.isAppLocked)
         await store.unlockApp()
         #expect(!store.isAppLocked)
+    }
+
+    @Test(
+        "UX polish supports drag-and-drop folders, auto-lock triggers, drill-down search, and async thumbnails"
+    )
+    @MainActor
+    func uxPolishFlowsAndThumbnails() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraUXPolishTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let dropFolder = base.appending(path: "DroppedFolder", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dropFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let looseFile = base.appending(path: "not-a-folder.txt")
+        try Data("plain text".utf8).write(to: looseFile)
+
+        // Generate a real 64x48 PNG inside the dropped folder to exercise async thumbnail loading.
+        let imageURL = dropFolder.appending(path: "sample.png")
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 64,
+            pixelsHigh: 48,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )
+        let pngData = try #require(rep?.representation(using: .png, properties: [:]))
+        try pngData.write(to: imageURL)
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(storagePaths: storage)
+
+        // Non-directory drops report an actionable error without adding a root.
+        await store.handleDroppedFolderURLs([looseFile])
+        #expect(store.errorMessage?.contains("Only folders") == true)
+        #expect(store.roots.isEmpty)
+
+        // Dropping a valid folder adds, scans, and clears the error.
+        await store.handleDroppedFolderURLs([dropFolder])
+        #expect(store.errorMessage == nil)
+        #expect(store.roots.count == 1)
+        #expect(store.activeFileCount == 1)
+
+        // Async thumbnail loader produces downsampled CGImage and pixel dimensions.
+        let indexedImage = try #require(store.files.first?.file)
+        let loadedThumb = await SutraThumbnailLoader.shared.thumbnail(
+            for: indexedImage, maxPixelSize: 64)
+        #expect(loadedThumb?.formattedResolution == "64 × 48")
+
+        // Organizer -> Search drill-down sets search query & target sidebar section.
+        store.openSearch(query: "type:png")
+        #expect(store.searchQueryText == "type:png")
+        #expect(store.requestedSidebarSection == .search)
+
+        // Auto-lock triggers respect user selection.
+        store.setAppLockEnabled(true)
+        store.isAppLocked = false
+        store.setAutoLockTrigger(.onResignActive)
+        store.handleAppDidResignActive()
+        #expect(store.isAppLocked)
+
+        store.isAppLocked = false
+        store.setAutoLockTrigger(.onSystemSleep)
+        store.handleAppDidResignActive()
+        #expect(!store.isAppLocked)
+        store.handleSystemWillSleep()
+        #expect(store.isAppLocked)
     }
 }

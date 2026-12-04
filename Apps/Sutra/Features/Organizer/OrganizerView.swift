@@ -8,6 +8,10 @@ struct OrganizerView: View {
     @Bindable var store: SutraAppStore
     let onNavigate: (MainSidebarSection) -> Void
 
+    @State private var quickLookService = QuickLookService()
+    @State private var moveFilterText: String = ""
+    @State private var showAllMoves: Bool = false
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -111,18 +115,38 @@ struct OrganizerView: View {
         HStack(alignment: .top, spacing: 14) {
             SutraSurfaceCard {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Suggested Categories", systemImage: "folder")
-                        .font(.headline)
+                    HStack {
+                        Label("Suggested Categories", systemImage: "folder")
+                            .font(.headline)
+                        Spacer()
+                        if !moveFilterText.isEmpty {
+                            Button("Clear Filter") {
+                                moveFilterText = ""
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                        }
+                    }
                     Divider()
                     ForEach(proposal.suggestedCategories) { bucket in
-                        HStack {
-                            Text(bucket.category)
-                            Spacer()
-                            Text("\(bucket.fileCount) files")
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
+                        let isActive =
+                            moveFilterText.caseInsensitiveCompare(bucket.category) == .orderedSame
+                        Button {
+                            moveFilterText = isActive ? "" : bucket.category
+                        } label: {
+                            HStack {
+                                Text(bucket.category)
+                                    .foregroundStyle(
+                                        isActive ? SutraTheme.copperAccent : Color.primary)
+                                Spacer()
+                                Text("\(bucket.fileCount) files")
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            .font(.callout)
+                            .contentShape(Rectangle())
                         }
-                        .font(.callout)
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -133,17 +157,36 @@ struct OrganizerView: View {
                         .font(.headline)
                     Divider()
                     ForEach(proposal.typeDistribution.prefix(8)) { bucket in
-                        HStack {
-                            Text(".\(bucket.extensionName)")
-                                .font(.system(.callout, design: .monospaced))
-                            Spacer()
-                            Text(
-                                "\(bucket.fileCount) • \(ByteCountFormatter.string(fromByteCount: bucket.totalBytes, countStyle: .file))"
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        let canFilterInSearch =
+                            !bucket.extensionName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            .isEmpty && bucket.extensionName != "(no ext)"
+                        Button {
+                            if canFilterInSearch {
+                                store.openSearch(query: "type:\(bucket.extensionName)")
+                            }
+                        } label: {
+                            HStack {
+                                Text(".\(bucket.extensionName)")
+                                    .font(.system(.callout, design: .monospaced))
+                                    .foregroundStyle(
+                                        canFilterInSearch ? SutraTheme.copperAccent : Color.primary
+                                    )
+                                Spacer()
+                                Text(
+                                    "\(bucket.fileCount) • \(ByteCountFormatter.string(fromByteCount: bucket.totalBytes, countStyle: .file))"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .disabled(!canFilterInSearch)
+                        .help(
+                            canFilterInSearch
+                                ? "Search all .\(bucket.extensionName) files" : bucket.extensionName
+                        )
                     }
                 }
             }
@@ -151,7 +194,19 @@ struct OrganizerView: View {
     }
 
     private func proposedMovesSection(_ proposal: FolderOrganizationProposal) -> some View {
-        SutraSurfaceCard {
+        let trimmedFilter = moveFilterText.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let filteredMoves =
+            trimmedFilter.isEmpty
+            ? proposal.proposedMoves
+            : proposal.proposedMoves.filter { move in
+                move.filename.lowercased().contains(trimmedFilter)
+                    || move.proposedCategory.lowercased().contains(trimmedFilter)
+                    || move.proposedDestinationPath.lowercased().contains(trimmedFilter)
+            }
+        let displayedMoves = showAllMoves ? filteredMoves : Array(filteredMoves.prefix(40))
+
+        return SutraSurfaceCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Proposed Structure Plan (Read-Only)", systemImage: "list.bullet.indent")
@@ -171,13 +226,36 @@ struct OrganizerView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+                HStack(spacing: 8) {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                        .foregroundStyle(.secondary)
+                    TextField(
+                        "Filter by filename, category, or destination…", text: $moveFilterText
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    if filteredMoves.count > 40 {
+                        Button(
+                            showAllMoves
+                                ? "Show First 40"
+                                : "Show All (\(filteredMoves.count))"
+                        ) {
+                            showAllMoves.toggle()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
                 Divider()
 
-                if proposal.proposedMoves.isEmpty {
-                    Text("No organization changes suggested.")
-                        .foregroundStyle(.secondary)
+                if filteredMoves.isEmpty {
+                    Text(
+                        trimmedFilter.isEmpty
+                            ? "No organization changes suggested."
+                            : "No proposed moves match '\(moveFilterText)'."
+                    )
+                    .foregroundStyle(.secondary)
                 } else {
-                    ForEach(proposal.proposedMoves.prefix(40)) { move in
+                    ForEach(displayedMoves) { move in
                         HStack(spacing: 10) {
                             Text(move.filename)
                                 .fontWeight(.medium)
@@ -194,6 +272,22 @@ struct OrganizerView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                            Button {
+                                if let error = quickLookService.togglePreview(
+                                    forPath: move.sourcePath)
+                                {
+                                    store.errorMessage = error.userMessage
+                                }
+                            } label: {
+                                Image(systemName: "eye")
+                            }
+                            .controlSize(.small)
+                            .accessibilityLabel("Quick Look \(move.filename)")
+
+                            Button("Finder") {
+                                _ = store.revealInFinder(path: move.sourcePath)
+                            }
+                            .controlSize(.small)
                         }
                     }
                 }
@@ -224,6 +318,15 @@ struct OrganizerView: View {
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
+                        Button {
+                            if let error = quickLookService.togglePreview(forPath: file.path) {
+                                store.errorMessage = error.userMessage
+                            }
+                        } label: {
+                            Image(systemName: "eye")
+                        }
+                        .controlSize(.small)
+                        .accessibilityLabel("Quick Look \(file.filename)")
                         Button("Finder") {
                             _ = store.revealInFinder(path: file.path)
                         }

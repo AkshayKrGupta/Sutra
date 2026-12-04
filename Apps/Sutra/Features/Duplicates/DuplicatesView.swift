@@ -13,6 +13,8 @@ struct DuplicatesView: View {
     @State private var selectedCategory: DuplicateMatchKind = .exactDuplicate
     @State private var isTrashConfirmationPresented = false
     @State private var quickLookService = QuickLookService()
+    @State private var expandedComparisonGroupIDs: Set<UUID> = []
+    @State private var imageResolutions: [UUID: String] = [:]
 
     var body: some View {
         ScrollView {
@@ -214,7 +216,13 @@ struct DuplicatesView: View {
     }
 
     private func duplicateGroupCard(_ group: DuplicateGroup) -> some View {
-        SutraSurfaceCard(padding: 14) {
+        let hasImages = group.items.contains {
+            SutraFileTypeClassifier.isImageFile(
+                fileExtension: $0.file.fileExtension, uti: $0.file.uti)
+        }
+        let isComparing = expandedComparisonGroupIDs.contains(group.id)
+
+        return SutraSurfaceCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(group.kind.displayTitle)
@@ -229,6 +237,16 @@ struct DuplicatesView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if hasImages && group.items.count >= 2 {
+                        Button(isComparing ? "Hide Compare" : "Compare Side-by-Side") {
+                            if isComparing {
+                                expandedComparisonGroupIDs.remove(group.id)
+                            } else {
+                                expandedComparisonGroupIDs.insert(group.id)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
                     if group.potentialSavingsBytes > 0 {
                         SutraBadgePill(
                             text: "Save "
@@ -240,25 +258,36 @@ struct DuplicatesView: View {
                     }
                 }
 
+                if isComparing {
+                    sideBySideComparisonStrip(group)
+                }
+
                 Divider()
 
                 ForEach(group.items) { item in
+                    let isSelected = store.selectedDuplicateFileIDs.contains(item.file.id)
                     HStack(spacing: 10) {
                         Button {
                             store.toggleDuplicateSelection(fileID: item.file.id)
                         } label: {
                             Image(
-                                systemName: store.selectedDuplicateFileIDs.contains(item.file.id)
-                                    ? "checkmark.square.fill" : "square"
+                                systemName: isSelected ? "checkmark.square.fill" : "square"
                             )
-                            .foregroundStyle(
-                                store.selectedDuplicateFileIDs.contains(item.file.id)
-                                    ? SutraTheme.copperAccent : .secondary
-                            )
+                            .foregroundStyle(isSelected ? SutraTheme.copperAccent : .secondary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            isSelected
+                                ? "Deselect \(item.file.filename)"
+                                : "Select \(item.file.filename) for Trash"
+                        )
 
-                        DuplicateRowPreview(file: item.file)
+                        SutraAsyncThumbnailView(file: item.file, size: 34, cornerRadius: 6) {
+                            resolution in
+                            if let resolution {
+                                imageResolutions[item.file.id] = resolution
+                            }
+                        }
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
@@ -266,6 +295,12 @@ struct DuplicatesView: View {
                                     .fontWeight(.medium)
                                 if item.isSuggestedKeep && group.kind != .visuallySimilar {
                                     SutraBadgePill(text: "Suggested Keep", tint: .blue)
+                                }
+                                if let resolution = imageResolutions[item.file.id] {
+                                    Text(resolution)
+                                        .font(.caption2)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                             Text(item.file.path)
@@ -304,6 +339,62 @@ struct DuplicatesView: View {
                     .padding(.vertical, 2)
                 }
             }
+        }
+    }
+
+    private func sideBySideComparisonStrip(_ group: DuplicateGroup) -> some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            HStack(spacing: 12) {
+                ForEach(group.items) { item in
+                    let isSelected = store.selectedDuplicateFileIDs.contains(item.file.id)
+                    VStack(alignment: .leading, spacing: 6) {
+                        SutraAsyncThumbnailView(file: item.file, size: 120, cornerRadius: 8) {
+                            resolution in
+                            if let resolution {
+                                imageResolutions[item.file.id] = resolution
+                            }
+                        }
+
+                        Text(item.file.filename)
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                            .frame(width: 120, alignment: .leading)
+
+                        Text(
+                            [
+                                ByteCountFormatter.string(
+                                    fromByteCount: item.file.sizeBytes, countStyle: .file),
+                                imageResolutions[item.file.id],
+                            ]
+                            .compactMap { $0 }
+                            .joined(separator: " • ")
+                        )
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+
+                        if let modifiedAt = item.file.modifiedAt {
+                            Text(modifiedAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+
+                        Button {
+                            store.toggleDuplicateSelection(fileID: item.file.id)
+                        } label: {
+                            Label(
+                                isSelected ? "Marked for Trash" : "Select",
+                                systemImage: isSelected ? "checkmark.square.fill" : "square"
+                            )
+                            .font(.caption2)
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(10)
+                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+            .padding(.vertical, 4)
         }
     }
 
@@ -377,6 +468,23 @@ struct DuplicatesView: View {
                                 }
                                 .controlSize(.small)
                                 .disabled(store.isPerformingFileOperation)
+                            } else if let activePath = existingJournalPath(for: entry) {
+                                Button {
+                                    if let error = quickLookService.togglePreview(
+                                        forPath: activePath)
+                                    {
+                                        store.errorMessage = error.userMessage
+                                    }
+                                } label: {
+                                    Image(systemName: "eye")
+                                }
+                                .controlSize(.small)
+                                .accessibilityLabel("Quick Look \(entry.filename)")
+
+                                Button("Finder") {
+                                    _ = store.revealInFinder(path: activePath)
+                                }
+                                .controlSize(.small)
                             }
                         }
                         Divider()
@@ -385,34 +493,12 @@ struct DuplicatesView: View {
             }
         }
     }
-}
 
-private struct DuplicateRowPreview: View {
-    let file: IndexedFile
-
-    var body: some View {
-        Group {
-            if SutraFileTypeClassifier.isImageFile(
-                fileExtension: file.fileExtension, uti: file.uti),
-                let image = NSImage(contentsOfFile: file.path)
-            {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 34, height: 34)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(SutraTheme.hairlineBorder, lineWidth: 1)
-                    )
-            } else {
-                Image(systemName: SearchMatchFormatting.fileSymbolName(for: file))
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 34, height: 34)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
-            }
-        }
+    private func existingJournalPath(for entry: FileOperationJournalEntry) -> String? {
+        let candidate =
+            entry.status == .restored
+            ? (entry.destinationPath ?? entry.sourcePath)
+            : entry.sourcePath
+        return FileManager.default.fileExists(atPath: candidate) ? candidate : nil
     }
 }

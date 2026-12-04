@@ -217,6 +217,12 @@ struct OverviewView: View {
             }
             .padding(24)
         }
+        .dropDestination(for: URL.self) { urls, _ in
+            Task {
+                await store.handleDroppedFolderURLs(urls)
+            }
+            return true
+        }
         .navigationTitle("Overview")
     }
 }

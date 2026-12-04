@@ -34,6 +34,14 @@ struct SettingsView: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+                Toggle(
+                    "Show Sutra in Menu Bar",
+                    isOn: Binding(
+                        get: { store.preferences.showMenuBarExtra },
+                        set: { store.setShowMenuBarExtra($0) }
+                    )
+                )
             }
 
             Section("Floating Search Shortcut") {
@@ -200,6 +208,18 @@ struct SettingsView: View {
                 )
 
                 if store.preferences.isAppLockEnabled {
+                    Picker(
+                        "Auto-Lock",
+                        selection: Binding(
+                            get: { store.preferences.autoLockTrigger },
+                            set: { store.setAutoLockTrigger($0) }
+                        )
+                    ) {
+                        ForEach(AppAutoLockTrigger.allCases) { trigger in
+                            Text(trigger.displayName).tag(trigger)
+                        }
+                    }
+
                     Toggle(
                         "Continue Background Indexing While Locked",
                         isOn: Binding(

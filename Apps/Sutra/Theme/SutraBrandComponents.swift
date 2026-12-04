@@ -1,3 +1,4 @@
+import ImageIO
 import SutraConfiguration
 import SutraCore
 import SwiftUI
@@ -160,7 +161,7 @@ struct SutraBadgePill: View {
     }
 }
 
-/// Shared metric summary card reused across Overview, Duplicates, and Organizer surfaces.
+/// Shared metric summary card reused across Overview, Duplicates, Organizer, and Activity surfaces.
 struct SutraMetricCard: View {
     let title: String
     let value: String
@@ -176,6 +177,7 @@ struct SutraMetricCard: View {
                         Image(systemName: symbolName)
                             .font(.callout)
                             .foregroundStyle(tint)
+                            .accessibilityHidden(true)
                         Spacer()
                     }
                 }
@@ -194,5 +196,186 @@ struct SutraMetricCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(subtitle.map { "\(value), \($0)" } ?? value)
+    }
+}
+
+/// Decoded image thumbnail and native pixel dimensions loaded off the main actor via `ImageIO`.
+struct SutraThumbnailAsset: Sendable {
+    let cgImage: CGImage
+    let pixelWidth: Int?
+    let pixelHeight: Int?
+
+    var formattedResolution: String? {
+        guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
+            return nil
+        }
+        return "\(pixelWidth) × \(pixelHeight)"
+    }
+}
+
+/// Bounded off-main-actor thumbnail cache powered by `ImageIO` downsampling.
+actor SutraThumbnailLoader {
+    static let shared = SutraThumbnailLoader()
+
+    private struct CacheKey: Hashable {
+        let path: String
+        let maxPixelSize: Int
+        let modifiedTime: TimeInterval
+    }
+
+    private var cache: [CacheKey: SutraThumbnailAsset] = [:]
+    private var insertionOrder: [CacheKey] = []
+    private let maxEntries = 240
+
+    func thumbnail(
+        for file: IndexedFile,
+        maxPixelSize: Int = 160
+    ) -> SutraThumbnailAsset? {
+        guard
+            SutraFileTypeClassifier.isImageFile(
+                fileExtension: file.fileExtension,
+                uti: file.uti
+            )
+        else {
+            return nil
+        }
+
+        let mtime = file.modifiedAt?.timeIntervalSince1970 ?? 0
+        let key = CacheKey(path: file.path, maxPixelSize: maxPixelSize, modifiedTime: mtime)
+        if let cached = cache[key] {
+            return cached
+        }
+
+        let url = URL(fileURLWithPath: file.path)
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {
+            return nil
+        }
+
+        var pixelWidth: Int?
+        var pixelHeight: Int?
+        if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+            pixelWidth = properties[kCGImagePropertyPixelWidth] as? Int
+            pixelHeight = properties[kCGImagePropertyPixelHeight] as? Int
+        }
+
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard
+            let cgImage = CGImageSourceCreateThumbnailAtIndex(
+                source, 0, thumbOptions as CFDictionary)
+        else {
+            return nil
+        }
+
+        let asset = SutraThumbnailAsset(
+            cgImage: cgImage,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight
+        )
+        store(asset, for: key)
+        return asset
+    }
+
+    private func store(_ asset: SutraThumbnailAsset, for key: CacheKey) {
+        if cache[key] == nil {
+            insertionOrder.append(key)
+        }
+        cache[key] = asset
+        if insertionOrder.count > maxEntries, let evicted = insertionOrder.first {
+            insertionOrder.removeFirst()
+            cache.removeValue(forKey: evicted)
+        }
+    }
+}
+
+/// Asynchronous downsampled thumbnail view for image files with crisp SF Symbol fallback.
+struct SutraAsyncThumbnailView: View {
+    let file: IndexedFile
+    var size: CGFloat = 34
+    var cornerRadius: CGFloat = 6
+    var onLoadedResolution: ((String?) -> Void)?
+
+    @State private var asset: SutraThumbnailAsset?
+
+    private var taskKey: String {
+        "\(file.path)|\(Int(size))|\(file.modifiedAt?.timeIntervalSince1970 ?? 0)"
+    }
+
+    var body: some View {
+        Group {
+            if let asset {
+                Image(decorative: asset.cgImage, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(SutraTheme.hairlineBorder, lineWidth: 1)
+                    )
+            } else {
+                Image(systemName: SearchMatchFormatting.fileSymbolName(for: file))
+                    .font(size >= 60 ? .largeTitle : .title3)
+                    .foregroundStyle(.secondary)
+                    .frame(width: size, height: size)
+                    .background(
+                        .quaternary.opacity(0.4),
+                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    )
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: taskKey) {
+            let maxPx = Int(max(size * 2.5, 96))
+            let loaded = await SutraThumbnailLoader.shared.thumbnail(
+                for: file,
+                maxPixelSize: maxPx
+            )
+            guard !Task.isCancelled else { return }
+            asset = loaded
+            onLoadedResolution?(loaded?.formattedResolution)
+        }
+    }
+}
+
+/// Shared clickable query-operator hint pills reused by Search Overlay and Main Search.
+struct SutraOperatorChipRow: View {
+    var includeCommandChip: Bool = false
+    let onInsert: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            chip("type:pdf ", label: "type:pdf")
+            chip("in:Downloads ", label: "in:Downloads")
+            chip("after:2026-01-01 ", label: "after:2026-01-01")
+            if includeCommandChip {
+                chip(">", label: "> commands")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chip(_ insertion: String, label: String) -> some View {
+        Button {
+            onInsert(insertion)
+        } label: {
+            Text(label)
+                .font(.system(.caption2, design: .monospaced).weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.quaternary.opacity(0.75), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Insert filter \(label)")
     }
 }

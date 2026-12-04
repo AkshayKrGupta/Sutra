@@ -21,6 +21,7 @@ final class SutraAppStore {
     var files: [IndexedFileSummary] = []
     var recentSessions: [ScanSession] = []
     var failedOrSkippedJobs: [ProcessingJob] = []
+    var failedJobFiles: [UUID: IndexedFile] = [:]
     var selectedInspection: FileInspectionDetail?
     var activeFileCount: Int = 0
     var extractedContentCount: Int = 0
@@ -65,6 +66,7 @@ final class SutraAppStore {
     private let lockService: AppLockService
     private let preferencesStore: SutraPreferencesStore
     private let onboardingStore: SutraOnboardingStore
+    private var isUnlockingApp: Bool = false
     private let logger = SutraLogger(category: .app)
 
     init(
@@ -131,20 +133,81 @@ final class SutraAppStore {
     }
 
     func chooseAndAddFolder() async {
+        guard
+            let url = chooseDirectoryPanel(
+                prompt: "Choose Folder",
+                message:
+                    "Sutra only prepares folders you explicitly choose. Originals stay in place.",
+                directoryURL: nil
+            )
+        else {
+            return
+        }
+
+        await addAndScanFolder(at: url)
+    }
+
+    func reauthorizeRoot(_ root: ScanRoot) async {
+        let initialURL = URL(fileURLWithPath: root.path, isDirectory: true)
+        let startDirectory =
+            FileManager.default.fileExists(atPath: initialURL.path(percentEncoded: false))
+            ? initialURL
+            : initialURL.deletingLastPathComponent()
+        guard
+            let url = chooseDirectoryPanel(
+                prompt: "Grant Access",
+                message: "Select '\(root.displayName)' to restore access and refresh its index.",
+                directoryURL: startDirectory
+            )
+        else {
+            return
+        }
+
+        await addAndScanFolder(at: url)
+        if errorMessage == nil {
+            statusMessage = "Updated access and scanned '\(url.lastPathComponent)'."
+        }
+    }
+
+    func handleDroppedFolderURLs(_ urls: [URL]) async {
+        let directories = urls.filter { url in
+            guard url.isFileURL else { return false }
+            let isDir = try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory
+            return isDir == true
+        }
+        guard !directories.isEmpty else {
+            errorMessage = "Only folders can be dropped into Locations."
+            return
+        }
+        for directory in directories {
+            await addAndScanFolder(at: directory)
+        }
+        if errorMessage == nil {
+            statusMessage =
+                directories.count == 1
+                ? "Added and scanned '\(directories[0].lastPathComponent)'."
+                : "Added and scanned \(directories.count) dropped folders."
+        }
+    }
+
+    private func chooseDirectoryPanel(
+        prompt: String,
+        message: String,
+        directoryURL: URL?
+    ) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        panel.prompt = "Choose Folder"
-        panel.message =
-            "Sutra only prepares folders you explicitly choose. Originals stay in place."
+        panel.prompt = prompt
+        panel.message = message
+        panel.directoryURL = directoryURL
 
-        guard panel.runModal() == .OK, let url = panel.url else {
-            return
+        guard panel.runModal() == .OK else {
+            return nil
         }
-
-        await addAndScanFolder(at: url)
+        return panel.url
     }
 
     func addAndScanFolder(at url: URL) async {
@@ -424,6 +487,27 @@ final class SutraAppStore {
         }
     }
 
+    /// Jumps to Search with a pre-filled query (for example from an Organizer bucket click).
+    func openSearch(query: String) {
+        selectedRootFilterID = nil
+        selectedSearchScope = .all
+        searchQueryText = query
+        requestedSidebarSection = .search
+    }
+
+    /// Navigates to Search, clears search query filters if needed, and inspects a specific file by ID.
+    func inspectFileInSearch(id: UUID) async {
+        selectedRootFilterID = nil
+        selectedStatusFilter = nil
+        selectedSearchScope = .all
+        searchQueryText = ""
+        searchResponse = nil
+        await reloadFiles()
+        requestedSearchSelectionID = id
+        requestedSidebarSection = .search
+        await loadInspection(for: id)
+    }
+
     func reloadPreferences() {
         do {
             preferences = try preferencesStore.load()
@@ -604,6 +688,7 @@ final class SutraAppStore {
         skippedJobCount = 0
         roots = []
         failedOrSkippedJobs = []
+        failedJobFiles = [:]
         files = []
         recentSessions = []
     }
@@ -662,6 +747,14 @@ final class SutraAppStore {
                 limit: 50,
                 on: conn
             )
+            var issueFiles: [UUID: IndexedFile] = [:]
+            for issue in issues {
+                if issueFiles[issue.fileID] == nil,
+                    let file = try IndexedFileRepository.find(byID: issue.fileID, on: conn)
+                {
+                    issueFiles[issue.fileID] = file
+                }
+            }
             let files = try IndexedFileRepository.listSummaries(
                 rootID: rootFilter,
                 status: statusFilter,
@@ -670,7 +763,7 @@ final class SutraAppStore {
             )
             let sessions = try ScanSessionRepository.listRecent(limit: 25, on: conn)
             let journal = try FileOperationJournalRepository.listRecent(limit: 50, on: conn)
-            return (health, roots, issues, files, sessions, journal)
+            return (health, roots, issues, issueFiles, files, sessions, journal)
         }
 
         self.activeFileCount = snapshot.0.activeFileCount
@@ -681,9 +774,10 @@ final class SutraAppStore {
         self.skippedJobCount = snapshot.0.skippedJobCount
         self.roots = snapshot.1
         self.failedOrSkippedJobs = snapshot.2
-        self.files = snapshot.3
-        self.recentSessions = snapshot.4
-        self.operationJournal = snapshot.5
+        self.failedJobFiles = snapshot.3
+        self.files = snapshot.4
+        self.recentSessions = snapshot.5
+        self.operationJournal = snapshot.6
 
         if !searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             await runSearch()
@@ -904,14 +998,54 @@ final class SutraAppStore {
         }
     }
 
+    func setAutoLockTrigger(_ trigger: AppAutoLockTrigger) {
+        var next = preferences
+        next.autoLockTrigger = trigger
+        updatePreferences(next)
+    }
+
+    func setShowMenuBarExtra(_ enabled: Bool) {
+        var next = preferences
+        next.showMenuBarExtra = enabled
+        updatePreferences(next)
+    }
+
     func lockApp() {
         guard preferences.isAppLockEnabled else { return }
         appLockError = nil
         isAppLocked = true
     }
 
+    func handleAppDidResignActive() {
+        guard preferences.isAppLockEnabled,
+            preferences.autoLockTrigger == .onResignActive,
+            !isUnlockingApp
+        else {
+            return
+        }
+        lockApp()
+    }
+
+    func handleSystemWillSleep() {
+        guard preferences.isAppLockEnabled,
+            preferences.autoLockTrigger == .onSystemSleep,
+            !isUnlockingApp
+        else {
+            return
+        }
+        lockApp()
+    }
+
+    func refreshOnAppActivation() async {
+        guard !isScanning, !isAppLocked else { return }
+        await refreshHelperStatus()
+        await refreshFromDatabase(fallbackMessage: "Unable to refresh index summary.")
+    }
+
     func unlockApp() async {
         appLockError = nil
+        isUnlockingApp = true
+        defer { isUnlockingApp = false }
         let result = await lockService.unlock()
         switch result {
         case .success:

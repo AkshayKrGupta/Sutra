@@ -1,3 +1,4 @@
+import AppKit
 import SutraConfiguration
 import SutraCore
 import SutraIPC
@@ -7,9 +8,10 @@ import SwiftUI
 struct SutraApp: App {
     @State private var overlayController = SearchOverlayController()
     @State private var store = SutraAppStore()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        WindowGroup(SutraIdentity.productName) {
+        WindowGroup(SutraIdentity.productName, id: "main") {
             MainWindowView(
                 store: store,
                 hotKeyError: overlayController.lastHotKeyError,
@@ -31,7 +33,98 @@ struct SutraApp: App {
                     overlayController.toggle()
                 }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
+
+                if store.preferences.isAppLockEnabled {
+                    Button("Lock Sutra") {
+                        store.lockApp()
+                    }
+                    .keyboardShortcut("l", modifiers: [.command, .control])
+                }
             }
         }
+
+        MenuBarExtra(
+            SutraIdentity.productName,
+            image: "MenuBarIcon",
+            isInserted: Binding(
+                get: { store.preferences.showMenuBarExtra },
+                set: { store.setShowMenuBarExtra($0) }
+            )
+        ) {
+            SutraMenuBarMenuContent(
+                store: store,
+                onQuickSearch: {
+                    overlayController.attach(to: store)
+                    overlayController.show()
+                },
+                onOpenWindow: {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "main")
+                }
+            )
+        }
+        .menuBarExtraStyle(.menu)
+    }
+}
+
+private struct SutraMenuBarMenuContent: View {
+    @Bindable var store: SutraAppStore
+    let onQuickSearch: () -> Void
+    let onOpenWindow: () -> Void
+
+    var body: some View {
+        Text(menuSummaryLine)
+            .font(.caption)
+
+        Button("Quick Search (\(store.preferences.searchShortcut?.displayString ?? "⇧⌘K"))") {
+            onQuickSearch()
+        }
+
+        Button("Open Sutra Window") {
+            onOpenWindow()
+        }
+
+        Divider()
+
+        if store.isAppLocked {
+            Button("Unlock Sutra…") {
+                onOpenWindow()
+            }
+        } else {
+            Button(store.isScanning ? "Scanning Folders…" : "Scan All Folders") {
+                Task { await store.scanAllRoots() }
+            }
+            .disabled(store.roots.isEmpty || store.isScanning)
+
+            Button(
+                store.preferences.isIndexingPaused
+                    ? "Resume Automatic Indexing" : "Pause Automatic Indexing"
+            ) {
+                Task { await store.setIndexingPaused(!store.preferences.isIndexingPaused) }
+            }
+
+            if store.preferences.isAppLockEnabled {
+                Button("Lock Sutra") {
+                    store.lockApp()
+                }
+            }
+        }
+
+        Divider()
+
+        Button("Quit Sutra") {
+            NSApplication.shared.terminate(nil)
+        }
+        .keyboardShortcut("q", modifiers: [.command])
+    }
+
+    private var menuSummaryLine: String {
+        if store.isAppLocked {
+            return "Sutra • Locked"
+        }
+        if store.isScanning {
+            return "Sutra • Preparing files…"
+        }
+        return "Sutra • \(store.activeFileCount) files across \(store.roots.count) location(s)"
     }
 }

@@ -3,8 +3,10 @@ import SwiftUI
 
 struct FilesMetadataView: View {
     @Bindable var store: SutraAppStore
+    var onNavigate: (MainSidebarSection) -> Void = { _ in }
     @State private var selectedFileID: UUID?
     @State private var quickLookService = QuickLookService()
+    @FocusState private var isResultsListFocused: Bool
 
     private var isShowingSearchResults: Bool {
         !store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -21,6 +23,14 @@ struct FilesMetadataView: View {
                 searchHeaderBar
                 Divider()
                 filterBar
+                if store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    SutraOperatorChipRow { insertion in
+                        store.searchQueryText = insertion
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.bar.opacity(0.6))
+                }
                 Divider()
                 resultsContent
             }
@@ -170,6 +180,13 @@ struct FilesMetadataView: View {
         if let response = store.searchResponse, isShowingSearchResults {
             return "\(response.totalMatchedCount) match(es) • \(response.durationMilliseconds) ms"
         }
+        if store.selectedRootFilterID == nil,
+            store.selectedStatusFilter == nil,
+            store.files.count >= 500,
+            store.activeFileCount > store.files.count
+        {
+            return "Showing first \(store.files.count) of \(store.activeFileCount)"
+        }
         return "\(store.files.count) shown"
     }
 
@@ -191,6 +208,16 @@ struct FilesMetadataView: View {
                         symbolName: SearchMatchFormatting.fileSymbolName(for: hit.file)
                     )
                     .tag(hit.file.id)
+                    .contextMenu {
+                        fileContextMenu(for: hit.file)
+                    }
+                }
+                .focused($isResultsListFocused)
+                .onKeyPress(.space) {
+                    handleListQuickLook()
+                }
+                .onKeyPress(.return) {
+                    handleListOpen()
                 }
             }
         } else if store.files.isEmpty {
@@ -200,6 +227,13 @@ struct FilesMetadataView: View {
                 Text(
                     "Add and scan a folder location to search filenames, extracted text, OCR pages, and tags here."
                 )
+            } actions: {
+                if store.roots.isEmpty {
+                    Button("Go to Locations") {
+                        onNavigate(.locations)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             }
         } else {
             List(store.files, selection: $selectedFileID) { summary in
@@ -210,8 +244,55 @@ struct FilesMetadataView: View {
                     symbolName: SearchMatchFormatting.fileSymbolName(for: summary.file)
                 )
                 .tag(summary.id)
+                .contextMenu {
+                    fileContextMenu(for: summary.file)
+                }
+            }
+            .focused($isResultsListFocused)
+            .onKeyPress(.space) {
+                handleListQuickLook()
+            }
+            .onKeyPress(.return) {
+                handleListOpen()
             }
         }
+    }
+
+    @ViewBuilder
+    private func fileContextMenu(for file: IndexedFile) -> some View {
+        Button("Open") {
+            _ = store.openFile(path: file.path)
+        }
+        Button("Quick Look") {
+            if let error = quickLookService.togglePreview(forPath: file.path) {
+                store.errorMessage = error.userMessage
+            }
+        }
+        Button("Reveal in Finder") {
+            _ = store.revealInFinder(path: file.path)
+        }
+        Divider()
+        Button("Copy Path") {
+            store.copyPathToClipboard(file.path)
+        }
+    }
+
+    private func handleListQuickLook() -> KeyPress.Result {
+        guard isResultsListFocused, let selected = selectedSummary else {
+            return .ignored
+        }
+        if let error = quickLookService.togglePreview(forPath: selected.file.path) {
+            store.errorMessage = error.userMessage
+        }
+        return .handled
+    }
+
+    private func handleListOpen() -> KeyPress.Result {
+        guard isResultsListFocused, let selected = selectedSummary else {
+            return .ignored
+        }
+        _ = store.openFile(path: selected.file.path)
+        return .handled
     }
 }
 

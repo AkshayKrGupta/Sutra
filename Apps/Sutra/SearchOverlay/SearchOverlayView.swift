@@ -170,12 +170,9 @@ struct SearchOverlayView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                HStack(spacing: 6) {
-                    operatorHintChip("type:pdf ", label: "type:pdf")
-                    operatorHintChip("in:Downloads ", label: "in:Downloads")
-                    operatorHintChip("after:2026-01-01 ", label: "after:2026-01-01")
-                    operatorHintChip(">", label: "> commands")
-                    Spacer()
+                SutraOperatorChipRow(includeCommandChip: true) { insertion in
+                    state.queryText = insertion
+                    focusedRegion = .searchField
                 }
 
                 Text(
@@ -432,21 +429,6 @@ struct SearchOverlayView: View {
         case .commandMode: "chevron.right"
         case .reservedAskMode: "questionmark.circle"
         }
-    }
-
-    private func operatorHintChip(_ insertion: String, label: String) -> some View {
-        Button {
-            state.queryText = insertion
-            focusedRegion = .searchField
-        } label: {
-            Text(label)
-                .font(.system(.caption2, design: .monospaced).weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.quaternary.opacity(0.75), in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     private func handleReturnKey(modifiers: EventModifiers) -> KeyPress.Result {

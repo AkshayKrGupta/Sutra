@@ -118,5 +118,22 @@ struct FileResultRow: View {
             }
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityDescription)
+    }
+
+    private var accessibilityDescription: String {
+        var parts = [file.filename]
+        if let matchBadge {
+            parts.append(matchBadge)
+        }
+        if file.status != .active {
+            parts.append(file.status.rawValue)
+        }
+        if showSize {
+            parts.append(
+                ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file))
+        }
+        return parts.joined(separator: ", ")
     }
 }

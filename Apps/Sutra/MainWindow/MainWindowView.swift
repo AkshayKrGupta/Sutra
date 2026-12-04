@@ -1,3 +1,4 @@
+import AppKit
 import SutraConfiguration
 import SutraCore
 import SwiftUI
@@ -39,6 +40,7 @@ public enum MainSidebarSection: String, CaseIterable, Identifiable, Sendable {
 /// Finder-inspired main management window shell.
 struct MainWindowView: View {
     @State private var selection: MainSidebarSection? = .overview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var store: SutraAppStore
     let hotKeyError: String?
     let onUpdateShortcut: (SearchShortcut?) -> Void
@@ -68,7 +70,12 @@ struct MainWindowView: View {
                         onOpenSearchOverlay: onOpenSearchOverlay
                     )
                 case .search:
-                    FilesMetadataView(store: store)
+                    FilesMetadataView(
+                        store: store,
+                        onNavigate: { destination in
+                            selection = destination
+                        }
+                    )
                 case .locations:
                     LocationsView(store: store)
                 case .activity:
@@ -177,14 +184,37 @@ struct MainWindowView: View {
         }
         .onChange(of: store.requestedSidebarSection) {
             guard let requested = store.requestedSidebarSection else { return }
-            selection = requested
+            if reduceMotion {
+                selection = requested
+            } else {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    selection = requested
+                }
+            }
             store.requestedSidebarSection = nil
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+        ) { _ in
+            store.handleAppDidResignActive()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+            Task { await store.refreshOnAppActivation() }
+        }
+        .onReceive(
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
+        ) { _ in
+            store.handleSystemWillSleep()
         }
         .overlay {
             if store.isAppLocked {
                 AppLockOverlayView(store: store)
+                    .transition(reduceMotion ? .identity : .opacity)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.isAppLocked)
     }
 
     private var sidebarBrandFooter: some View {

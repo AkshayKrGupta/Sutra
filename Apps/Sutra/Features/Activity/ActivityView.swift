@@ -6,13 +6,28 @@ struct ActivityView: View {
 
     var body: some View {
         List {
-            Section("Text & Image Preparation") {
+            Section("Preparing Files for Search") {
                 HStack(spacing: 12) {
-                    statTile("Completed", value: store.completedJobCount, tint: .green)
-                    statTile("Pending", value: store.queuedJobCount, tint: SutraTheme.copperAccent)
-                    statTile("Skipped", value: store.skippedJobCount, tint: .secondary)
-                    statTile("Needs Attention", value: store.failedJobCount, tint: .orange)
-                    Spacer()
+                    SutraMetricCard(
+                        title: "Completed",
+                        value: "\(store.completedJobCount)",
+                        tint: .green
+                    )
+                    SutraMetricCard(
+                        title: "Pending",
+                        value: "\(store.queuedJobCount)",
+                        tint: SutraTheme.copperAccent
+                    )
+                    SutraMetricCard(
+                        title: "Skipped",
+                        value: "\(store.skippedJobCount)",
+                        tint: .secondary
+                    )
+                    SutraMetricCard(
+                        title: "Needs Attention",
+                        value: "\(store.failedJobCount)",
+                        tint: store.failedJobCount > 0 ? .orange : .secondary
+                    )
                     if store.failedJobCount > 0 {
                         Button("Retry Failed") {
                             Task {
@@ -26,19 +41,45 @@ struct ActivityView: View {
                 .padding(.vertical, 6)
 
                 ForEach(store.failedOrSkippedJobs) { job in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
+                    let file = store.failedJobFiles[job.fileID]
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
                             SutraBadgePill(
                                 text: job.status == .failed ? "Failed" : "Skipped",
                                 symbolName: job.status == .failed
                                     ? "exclamationmark.triangle" : "minus.circle",
                                 tint: job.status == .failed ? .orange : .secondary
                             )
+                            if let file {
+                                Text(file.filename)
+                                    .fontWeight(.medium)
+                                    .lineLimit(1)
+                            }
                             Spacer()
                             Text("Attempts \(job.attemptCount)/\(job.maxAttempts)")
                                 .font(.caption)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
+                        }
+                        if let file {
+                            HStack(spacing: 8) {
+                                Text(file.path)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Button("Inspect") {
+                                    Task {
+                                        await store.inspectFileInSearch(id: file.id)
+                                    }
+                                }
+                                .controlSize(.mini)
+                                Button("Finder") {
+                                    _ = store.revealInFinder(path: file.path)
+                                }
+                                .controlSize(.mini)
+                            }
                         }
                         if let detail = job.lastErrorDetail {
                             Text(detail)
@@ -92,29 +133,6 @@ struct ActivityView: View {
             }
         }
         .navigationTitle("Activity")
-    }
-
-    @ViewBuilder
-    private func statTile(_ title: String, value: Int, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(value)")
-                .font(.title3.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(value > 0 ? tint : .primary)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(SutraTheme.cardFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(SutraTheme.hairlineBorder, lineWidth: 1)
-        )
     }
 
     private func symbol(for status: ScanSessionStatus) -> String {

@@ -4,6 +4,7 @@ import SwiftUI
 struct LocationsView: View {
     let store: SutraAppStore
     @State private var rootPendingRemoval: ScanRoot?
+    @State private var isDropTargeted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -12,7 +13,7 @@ struct LocationsView: View {
                     Label("No Folder Locations", systemImage: "folder.badge.plus")
                 } description: {
                     Text(
-                        "Choose one or more folders to prepare them for local search. Sutra never scans your whole Mac by default."
+                        "Choose or drop one or more folders here to prepare them for local search. Sutra never scans your whole Mac by default."
                     )
                 } actions: {
                     Button("Add Folder…") {
@@ -28,6 +29,11 @@ struct LocationsView: View {
                         LocationRowView(
                             root: root,
                             isScanning: store.isScanning,
+                            onReauthorize: {
+                                Task {
+                                    await store.reauthorizeRoot(root)
+                                }
+                            },
                             onScanNow: {
                                 Task {
                                     await store.scanRoot(id: root.id)
@@ -43,6 +49,37 @@ struct LocationsView: View {
                     }
                 }
             }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        SutraTheme.copperAccent,
+                        style: StrokeStyle(lineWidth: 2, dash: [6])
+                    )
+                    .background(
+                        SutraTheme.copperAccent.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .padding(12)
+                    .overlay(alignment: .bottom) {
+                        SutraBadgePill(
+                            text: "Drop folder to add and scan",
+                            symbolName: "folder.badge.plus",
+                            tint: SutraTheme.copperAccent
+                        )
+                        .padding(.bottom, 24)
+                    }
+                    .allowsHitTesting(false)
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            Task {
+                await store.handleDroppedFolderURLs(urls)
+            }
+            return true
+        } isTargeted: { targeted in
+            isDropTargeted = targeted
         }
         .navigationTitle("Locations")
         .toolbar {
@@ -97,6 +134,7 @@ struct LocationsView: View {
 private struct LocationRowView: View {
     let root: ScanRoot
     let isScanning: Bool
+    let onReauthorize: () -> Void
     let onScanNow: () -> Void
     let onRevealInFinder: () -> Void
     let onRemove: () -> Void
@@ -108,6 +146,7 @@ private struct LocationRowView: View {
                 .foregroundStyle(
                     root.accessStatus == .accessible ? SutraTheme.copperAccent : Color.orange
                 )
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -136,6 +175,12 @@ private struct LocationRowView: View {
             }
 
             Spacer()
+
+            if root.accessStatus != .accessible {
+                Button("Re-grant Access…", action: onReauthorize)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isScanning)
+            }
 
             Button(action: onRevealInFinder) {
                 Image(systemName: "arrow.up.forward.square")
