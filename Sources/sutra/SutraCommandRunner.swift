@@ -2,12 +2,35 @@ import Foundation
 import SutraConfiguration
 import SutraCore
 import SutraExtraction
+import SutraFileOperations
 import SutraFileSystem
 import SutraIPC
+import SutraIntelligence
 import SutraPersistence
 import SutraProcessing
 import SutraSearch
+import SutraSimilarity
 import SutraVision
+
+/// Preview or applied report returned by `sutra trash`.
+public struct TrashCommandReport: Sendable, Codable, Equatable {
+    public let applied: Bool
+    public let targetFileCount: Int
+    public let targetPaths: [String]
+    public let entries: [FileOperationJournalEntry]
+
+    public init(
+        applied: Bool,
+        targetFileCount: Int,
+        targetPaths: [String],
+        entries: [FileOperationJournalEntry]
+    ) {
+        self.applied = applied
+        self.targetFileCount = targetFileCount
+        self.targetPaths = targetPaths
+        self.entries = entries
+    }
+}
 
 /// Versioned CLI JSON envelope per TECHNICAL_DESIGN.md section 11.
 public struct CLIJSONEnvelope<Payload: Encodable & Sendable>: Encodable, Sendable {
@@ -253,6 +276,38 @@ public enum SutraCommandRunner {
             )
         case "search":
             return await handleSearch(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+        case "duplicates":
+            return await handleDuplicates(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+        case "organize":
+            return await handleOrganize(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager
+            )
+        case "trash":
+            return await handleTrash(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager,
+                helperController: resolvedHelper
+            )
+        case "restore":
+            return await handleRestore(
+                arguments: rest,
+                storagePaths: storagePaths,
+                fileManager: fileManager,
+                helperController: resolvedHelper
+            )
+        case "history":
+            return await handleHistory(
                 arguments: rest,
                 storagePaths: storagePaths,
                 fileManager: fileManager
@@ -1416,6 +1471,428 @@ public enum SutraCommandRunner {
         }
     }
 
+    // MARK: - duplicates / organize / trash / restore / history
+
+    private static func handleDuplicates(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        var wantsJSON = false
+        var exactOnly = false
+        var similarOnly = false
+        var forceRecompute = false
+
+        for arg in arguments {
+            switch arg {
+            case "--json":
+                wantsJSON = true
+            case "--exact":
+                exactOnly = true
+            case "--similar-images":
+                similarOnly = true
+            case "--rescan":
+                forceRecompute = true
+            default:
+                return CLIRunResult(
+                    exitCode: .invalidArguments,
+                    stderr: "Unknown option '\(arg)' for 'duplicates'.\n"
+                )
+            }
+        }
+
+        return await runWithDatabaseErrors(
+            command: "duplicates",
+            asJSON: wantsJSON,
+            fallbackMessage: "Duplicate analysis failed."
+        ) {
+            let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+            guard fileManager.fileExists(atPath: dbPath) else {
+                throw SutraError(
+                    code: .indexUnavailable,
+                    userMessage:
+                        "Sutra database has not been initialized yet. Run 'sutra scan <folder>' first."
+                )
+            }
+            let db = try SutraDatabase(
+                databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+            let fullReport = try await DuplicateDetectionService().analyze(
+                forceRecompute: forceRecompute,
+                in: db
+            )
+
+            let filteredReport = DuplicateAnalysisReport(
+                exactGroups: (!similarOnly || exactOnly) ? fullReport.exactGroups : [],
+                nearDuplicateGroups: (!exactOnly || similarOnly)
+                    ? fullReport.nearDuplicateGroups : [],
+                visuallySimilarGroups: (!exactOnly || similarOnly)
+                    ? fullReport.visuallySimilarGroups : [],
+                hashedCandidateCount: fullReport.hashedCandidateCount,
+                imageCandidateCount: fullReport.imageCandidateCount
+            )
+
+            if wantsJSON {
+                return encodeJSON(command: "duplicates", payload: filteredReport)
+            }
+
+            var lines: [String] = []
+            if !similarOnly || exactOnly {
+                lines.append("Exact Duplicate Groups: \(filteredReport.exactGroups.count)")
+                for (idx, group) in filteredReport.exactGroups.enumerated() {
+                    let savings = ByteCountFormatter.string(
+                        fromByteCount: group.potentialSavingsBytes, countStyle: .file)
+                    lines.append(
+                        "  [\(idx + 1)] \(group.items.count) identical files (reclaimable \(savings)):"
+                    )
+                    for item in group.items {
+                        let tag = item.isSuggestedKeep ? "KEEP" : "DUP "
+                        lines.append("      \(tag) \(item.file.path)")
+                    }
+                }
+            }
+            if !exactOnly || similarOnly {
+                lines.append(
+                    "Near-Duplicate Image Groups: \(filteredReport.nearDuplicateGroups.count)")
+                for (idx, group) in filteredReport.nearDuplicateGroups.enumerated() {
+                    lines.append("  [\(idx + 1)] \(group.items.count) near-duplicate images:")
+                    for item in group.items {
+                        lines.append("      \(item.file.path)")
+                    }
+                }
+                lines.append(
+                    "Visually Similar Image Groups (review manually, never preselected): \(filteredReport.visuallySimilarGroups.count)"
+                )
+                for (idx, group) in filteredReport.visuallySimilarGroups.enumerated() {
+                    lines.append("  [\(idx + 1)] \(group.items.count) visually similar images:")
+                    for item in group.items {
+                        lines.append("      \(item.file.path)")
+                    }
+                }
+            }
+            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        }
+    }
+
+    private static func handleOrganize(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        guard let subcommand = arguments.first,
+            subcommand == "analyse" || subcommand == "analyze"
+        else {
+            return CLIRunResult(
+                exitCode: .invalidArguments,
+                stderr: "Usage: sutra organize analyse [<folder-path-or-root-id>] [--json]\n"
+            )
+        }
+        let rest = Array(arguments.dropFirst())
+        let wantsJSON = rest.contains("--json")
+        let positional = rest.filter { $0 != "--json" }
+        guard positional.count <= 1 else {
+            return CLIRunResult(
+                exitCode: .invalidArguments,
+                stderr: "Usage: sutra organize analyse [<folder-path-or-root-id>] [--json]\n"
+            )
+        }
+
+        return await runWithDatabaseErrors(
+            command: "organize.analyse",
+            asJSON: wantsJSON,
+            fallbackMessage: "Folder organization analysis failed."
+        ) {
+            let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+            guard fileManager.fileExists(atPath: dbPath) else {
+                throw SutraError(
+                    code: .indexUnavailable,
+                    userMessage:
+                        "Sutra database has not been initialized yet. Run 'sutra scan <folder>' first."
+                )
+            }
+            let db = try SutraDatabase(
+                databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+
+            var rootID: UUID?
+            if let identifier = positional.first {
+                guard let root = try await resolveRoot(identifier: identifier, in: db) else {
+                    throw SutraError(
+                        code: .invalidInput,
+                        userMessage:
+                            "No registered root matched '\(identifier)'. Register it with 'sutra roots add' first."
+                    )
+                }
+                rootID = root.id
+            }
+
+            let prefs =
+                (try? SutraPreferencesStore(storagePaths: storagePaths).load(
+                    fileManager: fileManager))
+                ?? .default
+            let proposal = try await FolderOrganizerService().analyzeFolder(
+                rootID: rootID,
+                preferences: prefs,
+                in: db
+            )
+
+            if wantsJSON {
+                return encodeJSON(command: "organize.analyse", payload: proposal)
+            }
+
+            let totalSize = ByteCountFormatter.string(
+                fromByteCount: proposal.totalBytes, countStyle: .file)
+            let dupSavings = ByteCountFormatter.string(
+                fromByteCount: proposal.duplicateReclaimableBytes, countStyle: .file)
+            var lines = [
+                "Organizer Proposal (Read-only analysis — no files moved): \(proposal.rootPath)",
+                "- Total files: \(proposal.totalFiles) (\(totalSize))",
+                "- Duplicates: \(proposal.duplicateFileCount) exact duplicate file(s) (\(dupSavings) reclaimable)",
+                "- Classification provider: \(proposal.providerDescription)",
+                "- Suggested categories:",
+            ]
+            for bucket in proposal.suggestedCategories {
+                lines.append("  • \(bucket.category): \(bucket.fileCount) file(s)")
+            }
+            lines.append("- Proposed moves: \(proposal.proposedMoves.count)")
+            for move in proposal.proposedMoves.prefix(20) {
+                lines.append("  • \(move.filename) -> \(move.proposedCategory)/")
+            }
+            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        }
+    }
+
+    private static func handleTrash(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
+    ) async -> CLIRunResult {
+        var wantsJSON = false
+        var apply = false
+        var identifiers: [String] = []
+
+        for arg in arguments {
+            switch arg {
+            case "--json":
+                wantsJSON = true
+            case "--apply":
+                apply = true
+            default:
+                if arg.hasPrefix("--") {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Unknown option '\(arg)' for 'trash'.\n"
+                    )
+                }
+                identifiers.append(arg)
+            }
+        }
+
+        guard !identifiers.isEmpty else {
+            return CLIRunResult(
+                exitCode: .invalidArguments,
+                stderr: "Usage: sutra trash <file-path-or-id>... --apply [--json]\n"
+            )
+        }
+
+        return await runWithDatabaseErrors(
+            command: "trash",
+            asJSON: wantsJSON,
+            fallbackMessage: "Move to Trash operation failed."
+        ) {
+            let readOnlyDB = try openExistingReadOnlyDatabase(
+                storagePaths: storagePaths, fileManager: fileManager)
+
+            var resolvedFiles: [IndexedFile] = []
+            for identifier in identifiers {
+                guard
+                    let file = try await resolveIndexedFile(identifier: identifier, in: readOnlyDB)
+                else {
+                    throw SutraError(
+                        code: .invalidInput,
+                        userMessage: "No indexed file matched '\(identifier)'."
+                    )
+                }
+                resolvedFiles.append(file)
+            }
+
+            guard apply else {
+                let report = TrashCommandReport(
+                    applied: false,
+                    targetFileCount: resolvedFiles.count,
+                    targetPaths: resolvedFiles.map(\.path),
+                    entries: []
+                )
+                if wantsJSON {
+                    return encodeJSON(command: "trash", payload: report)
+                }
+                let lines =
+                    [
+                        "Dry-run review (pass '--apply' to move \(resolvedFiles.count) file(s) to macOS Trash):"
+                    ]
+                    + resolvedFiles.map { "  - \($0.path)" }
+                return CLIRunResult(
+                    exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+            }
+
+            let targetIDs = resolvedFiles.map(\.id)
+            let response = try await sendWithOptionalHelper(
+                .moveToTrash(fileIDs: targetIDs),
+                controller: helperController
+            ) {
+                let rwDB = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                let entries = try await SafeFileOperationService().moveToTrash(
+                    fileIDs: targetIDs, in: rwDB)
+                return .fileOperations(entries)
+            }
+            guard case .fileOperations(let entries) = response else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response while moving files to Trash."
+                )
+            }
+
+            let report = TrashCommandReport(
+                applied: true,
+                targetFileCount: entries.count,
+                targetPaths: entries.map(\.sourcePath),
+                entries: entries
+            )
+            if wantsJSON {
+                return encodeJSON(command: "trash", payload: report)
+            }
+            let lines =
+                ["Moved \(entries.count) file(s) to macOS Trash:"]
+                + entries.map {
+                    "  • \($0.filename) (operation id: \($0.id.uuidString))"
+                }
+            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        }
+    }
+
+    private static func handleRestore(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager,
+        helperController: BackgroundHelperController?
+    ) async -> CLIRunResult {
+        let wantsJSON = arguments.contains("--json")
+        let allowCollisionRename = arguments.contains("--rename-on-conflict")
+        let positional = arguments.filter {
+            $0 != "--json" && $0 != "--rename-on-conflict"
+        }
+
+        guard positional.count == 1, let rawID = positional.first,
+            let opID = UUID(uuidString: rawID)
+        else {
+            return CLIRunResult(
+                exitCode: .invalidArguments,
+                stderr:
+                    "Usage: sutra restore <operation-id> [--rename-on-conflict] [--json]\n"
+            )
+        }
+
+        return await runWithDatabaseErrors(
+            command: "restore",
+            asJSON: wantsJSON,
+            fallbackMessage: "Restore operation failed."
+        ) {
+            let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+            guard fileManager.fileExists(atPath: dbPath) else {
+                throw SutraError(
+                    code: .indexUnavailable,
+                    userMessage: "Sutra database has not been initialized yet."
+                )
+            }
+
+            let response = try await sendWithOptionalHelper(
+                .restoreOperation(operationID: opID, allowCollisionRename: allowCollisionRename),
+                controller: helperController
+            ) {
+                let rwDB = try SutraDatabase(
+                    databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+                let entry = try await SafeFileOperationService().restore(
+                    operationID: opID,
+                    allowCollisionRename: allowCollisionRename,
+                    in: rwDB
+                )
+                return .fileOperations([entry])
+            }
+            guard case .fileOperations(let entries) = response, let entry = entries.first else {
+                throw SutraError(
+                    code: .internalFailure,
+                    userMessage: "Unexpected helper response while restoring file."
+                )
+            }
+
+            if wantsJSON {
+                return encodeJSON(command: "restore", payload: entry)
+            }
+            let restoredPath = entry.destinationPath ?? entry.sourcePath
+            return CLIRunResult(
+                exitCode: .success,
+                stdout: "Restored '\(entry.filename)' -> \(restoredPath)\n"
+            )
+        }
+    }
+
+    private static func handleHistory(
+        arguments: [String],
+        storagePaths: SutraStoragePaths,
+        fileManager: FileManager
+    ) async -> CLIRunResult {
+        var wantsJSON = false
+        var limit = 25
+        var index = 0
+        while index < arguments.count {
+            let arg = arguments[index]
+            switch arg {
+            case "--json":
+                wantsJSON = true
+                index += 1
+            case "--limit":
+                guard let parsed = parsePositiveInt(at: index + 1, in: arguments) else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Expected a positive integer after '--limit'.\n"
+                    )
+                }
+                limit = parsed
+                index += 2
+            default:
+                return CLIRunResult(
+                    exitCode: .invalidArguments,
+                    stderr: "Unknown option '\(arg)' for 'history'.\n"
+                )
+            }
+        }
+
+        let targetLimit = limit
+        return await runWithDatabaseErrors(
+            command: "history",
+            asJSON: wantsJSON,
+            fallbackMessage: "Failed to read file operation journal."
+        ) {
+            let db = try openExistingReadOnlyDatabase(
+                storagePaths: storagePaths, fileManager: fileManager)
+            let entries = try await db.read { conn in
+                try FileOperationJournalRepository.listRecent(limit: targetLimit, on: conn)
+            }
+            if wantsJSON {
+                return encodeJSON(command: "history", payload: entries)
+            }
+            guard !entries.isEmpty else {
+                return CLIRunResult(
+                    exitCode: .success, stdout: "No file operations recorded yet.\n")
+            }
+            let lines = entries.map { entry in
+                "\(entry.id.uuidString)\t\(entry.operationKind.rawValue)\t\(entry.status.rawValue)\t\(entry.filename)\t\(entry.sourcePath)"
+            }
+            return CLIRunResult(
+                exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        }
+    }
+
     // MARK: - Helpers
 
     private static func withErrorHandling(
@@ -1616,6 +2093,15 @@ public enum SutraCommandRunner {
                                                 Discover, reconcile, and extract selected folder(s)
               search <query> [--type <t>] [--in all|filename|content|ocr] [--folder <name>] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit <n>] [--json]
                                                 Search indexed filenames, extracted text, OCR text, and tags
+              duplicates [--exact] [--similar-images] [--rescan] [--json]
+                                                Detect exact SHA-256 duplicates and visually similar images
+              organize analyse [<path|id>] [--json]
+                                                Analyze folder composition and propose non-autonomous organization
+              trash <file|id>... --apply [--json]
+                                                Preview (--apply to execute) recoverable moves to macOS Trash
+              restore <operation-id> [--rename-on-conflict] [--json]
+                                                Restore a journaled Trash operation cleanly
+              history [--limit <n>] [--json]    List journaled Trash and Restore operations
               files [--root <id|path>] [--status <state>] [--limit <n>] [--json]
                                                 Inspect stored file metadata
               inspect <file-id|path> [--json]   Inspect extracted content and page/OCR provenance

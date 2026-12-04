@@ -72,7 +72,9 @@ struct SutraBackgroundTests {
         #expect(response.results.first?.file.filename == "contract.txt")
 
         // Pause & resume update persistent preferences.
-        #expect(try await client.send(.pauseProcessing) == .acknowledged(contractVersion: 2))
+        #expect(
+            try await client.send(.pauseProcessing)
+                == .acknowledged(contractVersion: IPCContractVersion.current))
         let pausedStatus = try await client.send(.getStatus)
         if case .status(let snap) = pausedStatus {
             #expect(snap.isIndexingPaused)
@@ -82,7 +84,38 @@ struct SutraBackgroundTests {
             Issue.record("Expected .status response")
         }
 
-        #expect(try await client.send(.resumeProcessing) == .acknowledged(contractVersion: 2))
+        #expect(
+            try await client.send(.resumeProcessing)
+                == .acknowledged(contractVersion: IPCContractVersion.current))
+
+        // Approved moveToTrash & restoreOperation run through XPC helper atomically.
+        let searchForTrash = try await client.send(
+            .search(SearchQuery(rawQuery: "contract", terms: ["contract"]))
+        )
+        if case .searchResults(let hitResult) = searchForTrash,
+            let fileID = hitResult.results.first?.file.id
+        {
+            let trashResp = try await client.send(.moveToTrash(fileIDs: [fileID]))
+            if case .fileOperations(let ops) = trashResp, let entry = ops.first {
+                defer {
+                    if let trashStr = entry.trashURLString, let url = URL(string: trashStr) {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                }
+                #expect(entry.status == .completed)
+                let restoreResp = try await client.send(
+                    .restoreOperation(operationID: entry.id, allowCollisionRename: false))
+                if case .fileOperations(let restored) = restoreResp {
+                    #expect(restored.first?.operationKind == .restoreFromTrash)
+                } else {
+                    Issue.record("Expected .fileOperations from restoreOperation")
+                }
+            } else {
+                Issue.record("Expected .fileOperations from moveToTrash")
+            }
+        } else {
+            Issue.record("Expected search hit prior to XPC moveToTrash")
+        }
 
         // Cleanup before releasing runtime's exclusive database handle.
         server.invalidate()

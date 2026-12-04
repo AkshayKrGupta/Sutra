@@ -20,6 +20,8 @@ struct SutraIPCTests {
             .search(
                 SearchQuery(rawQuery: "type:pdf invoice", terms: ["invoice"], typeFilter: "pdf")),
             .readActivity(limit: 25),
+            .moveToTrash(fileIDs: [rootID]),
+            .restoreOperation(operationID: rootID, allowCollisionRename: false),
         ]
 
         let encoder = JSONEncoder()

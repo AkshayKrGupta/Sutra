@@ -1,6 +1,7 @@
 import Foundation
 import SutraConfiguration
 import SutraCore
+import SutraFileOperations
 import SutraFileSystem
 import SutraIPC
 import SutraPersistence
@@ -163,6 +164,21 @@ public actor BackgroundHelperRuntime: IPCRequestHandling {
                     try ScanSessionRepository.listRecent(limit: max(1, min(limit, 200)), on: conn)
                 }
                 return .activity(sessions)
+
+            case .moveToTrash(let fileIDs):
+                let entries = try await SafeFileOperationService().moveToTrash(
+                    fileIDs: fileIDs,
+                    in: db
+                )
+                return .fileOperations(entries)
+
+            case .restoreOperation(let operationID, let allowCollisionRename):
+                let entry = try await SafeFileOperationService().restore(
+                    operationID: operationID,
+                    allowCollisionRename: allowCollisionRename,
+                    in: db
+                )
+                return .fileOperations([entry])
             }
         } catch let error as SutraError {
             logger.error(error)

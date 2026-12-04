@@ -404,4 +404,84 @@ struct SutraCLITests {
         #expect(recorded.contains(.pauseProcessing))
         #expect(recorded.contains(.resumeProcessing))
     }
+
+    @Test("CLI M6 supports duplicates, organize analyse, dry-run/apply trash, history, and restore")
+    func cliM6DuplicatesOrganizeAndTrashRestore() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        let folder = base.appending(path: "Workspace", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let dupA = folder.appending(path: "invoice-a.txt")
+        let dupB = folder.appending(path: "invoice-b.txt")
+        try Data("exact invoice payload".utf8).write(to: dupA)
+        try Data("exact invoice payload".utf8).write(to: dupB)
+
+        let scan = await SutraCommandRunner.run(
+            arguments: ["sutra", "scan", folder.path(percentEncoded: false)],
+            storagePaths: paths
+        )
+        #expect(scan.exitCode == .success)
+
+        let dupResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "duplicates", "--exact", "--json"],
+            storagePaths: paths
+        )
+        #expect(dupResult.exitCode == .success)
+        #expect(dupResult.stdout.contains("\"exactGroups\""))
+        #expect(dupResult.stdout.contains("invoice-a.txt"))
+
+        let orgResult = await SutraCommandRunner.run(
+            arguments: [
+                "sutra", "organize", "analyse", folder.path(percentEncoded: false), "--json",
+            ],
+            storagePaths: paths
+        )
+        #expect(orgResult.exitCode == .success)
+        #expect(orgResult.stdout.contains("Finance & Receipts"))
+
+        // Dry-run trash never removes files without --apply.
+        let dryTrash = await SutraCommandRunner.run(
+            arguments: ["sutra", "trash", dupB.path(percentEncoded: false)],
+            storagePaths: paths
+        )
+        #expect(dryTrash.exitCode == .success)
+        #expect(dryTrash.stdout.contains("--apply"))
+        #expect(FileManager.default.fileExists(atPath: dupB.path(percentEncoded: false)))
+
+        // Applied trash moves file to Trash and journals operation ID.
+        let applyTrash = await SutraCommandRunner.run(
+            arguments: ["sutra", "trash", dupB.path(percentEncoded: false), "--apply", "--json"],
+            storagePaths: paths
+        )
+        #expect(applyTrash.exitCode == .success)
+        #expect(!FileManager.default.fileExists(atPath: dupB.path(percentEncoded: false)))
+
+        let history = await SutraCommandRunner.run(
+            arguments: ["sutra", "history", "--json"],
+            storagePaths: paths
+        )
+        #expect(history.exitCode == .success)
+
+        let envelope =
+            try JSONSerialization.jsonObject(with: Data(history.stdout.utf8)) as? [String: Any]
+        let ops = envelope?["data"] as? [[String: Any]]
+        let opID = ops?.first?["id"] as? String
+        let trashURLStr = ops?.first?["trashURLString"] as? String
+        defer {
+            if let trashURLStr, let url = URL(string: trashURLStr) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        #expect(opID != nil)
+
+        if let opID {
+            let restore = await SutraCommandRunner.run(
+                arguments: ["sutra", "restore", opID, "--json"],
+                storagePaths: paths
+            )
+            #expect(restore.exitCode == .success)
+            #expect(FileManager.default.fileExists(atPath: dupB.path(percentEncoded: false)))
+        }
+    }
 }

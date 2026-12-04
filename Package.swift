@@ -107,6 +107,9 @@ let package = Package(
                 "SutraExtraction",
                 "SutraProcessing",
                 "SutraSearch",
+                "SutraSimilarity",
+                "SutraFileOperations",
+                "SutraIntelligence",
             ],
             path: "Sources/sutra"
         ),
@@ -122,6 +125,7 @@ let package = Package(
                 "SutraExtraction",
                 "SutraProcessing",
                 "SutraSearch",
+                "SutraFileOperations",
             ],
             path: "Sources/SutraBackground"
         ),
