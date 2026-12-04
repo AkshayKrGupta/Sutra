@@ -189,39 +189,39 @@ policy.
 
 ### Indexing
 
--   [ ] User can select one or more folders.
--   [ ] No full-disk scan by default.
--   [ ] Supported files are indexed.
--   [ ] Unsupported files retain useful metadata.
--   [ ] OCR and extraction failures are visible and recoverable.
--   [ ] Pause/resume works.
--   [ ] Reboot/helper restart resumes work.
--   [ ] File changes are detected incrementally.
--   [ ] Removed roots and lost permissions are handled clearly.
+-   [x] User can select one or more folders.
+-   [x] No full-disk scan by default.
+-   [x] Supported files are indexed.
+-   [x] Unsupported files retain useful metadata.
+-   [x] OCR and extraction failures are visible and recoverable.
+-   [x] Pause/resume works.
+-   [x] Reboot/helper restart resumes work.
+-   [x] File changes are detected incrementally.
+-   [x] Removed roots and lost permissions are handled clearly.
 
 ### Search
 
--   [ ] Filename, metadata, extracted text and OCR search work.
--   [ ] Structured operators work and are validated.
--   [ ] Search works when AFM is unavailable.
--   [ ] Overlay opens with configured shortcut.
--   [ ] Keyboard navigation, Quick Look and Reveal in Finder work.
--   [ ] Main Search view uses the same search service.
+-   [x] Filename, metadata, extracted text and OCR search work.
+-   [x] Structured operators work and are validated.
+-   [x] Search works when AFM is unavailable.
+-   [x] Overlay opens with configured shortcut.
+-   [x] Keyboard navigation, Quick Look and Reveal in Finder work.
+-   [x] Main Search view uses the same search service.
 
 ### CLI
 
--   [ ] `sutra status`, roots, scan, search, queue and doctor work.
--   [ ] JSON output is valid and versioned.
--   [ ] Exit codes are predictable.
--   [ ] CLI does not depend on GUI frameworks.
+-   [x] `sutra status`, roots, scan, search, queue and doctor work.
+-   [x] JSON output is valid and versioned.
+-   [x] Exit codes are predictable.
+-   [x] CLI does not depend on GUI frameworks.
 
 ### Background
 
--   [ ] Login helper registration and disable flows work.
--   [ ] Helper status is accurately represented.
--   [ ] XPC requests are typed and validated.
--   [ ] Single logical writer rule is enforced.
--   [ ] Queue recovery works after interruption.
+-   [x] Login helper registration and disable flows work.
+-   [x] Helper status is accurately represented.
+-   [x] XPC requests are typed and validated.
+-   [x] Single logical writer rule is enforced.
+-   [x] Queue recovery works after interruption.
 
 ### Duplicates and file operations
 

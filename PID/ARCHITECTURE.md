@@ -32,9 +32,9 @@ All components are local. There is no cloud backend.
 
 -   Runs as a per-user login item, not as root and not as a privileged
     daemon.
--   Registered using ServiceManagement `SMAppService` agent/login-item
-    APIs, after validating exact API and packaging requirements against
-    the target SDK.
+-   Registered using ServiceManagement `SMAppService.agent(plistName: "dev.sutra.Sutra.Background.plist")`
+    embedded inside `Sutra.app/Contents/Library/LaunchAgents/` (with helper
+    binary at `Contents/MacOS/SutraBackground`, `ADR-030`).
 -   Performs indexing, extraction, OCR scheduling, FSEvents monitoring
     and queue recovery.
 -   Is the normal logical owner of database writes.

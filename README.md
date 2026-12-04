@@ -189,16 +189,16 @@ xcrun swift-format format -i --recursive Packages Sources Apps Tests
 ```text
 Sutra/
 ├── Apps/
-│   └── Sutra/                 # macOS SwiftUI + AppKit app target, Theme, & Assets.xcassets
+│   └── Sutra/                 # macOS SwiftUI + AppKit app, Theme, Assets.xcassets, LaunchAgents plist
 ├── Sources/
-│   ├── SutraBackground/       # Per-user background helper executable target
+│   ├── SutraBackground/       # Per-user XPC + FSEvents LaunchAgent helper (--recover / --process)
 │   └── sutra/                 # CLI executable target (strictly free of AppKit/SwiftUI)
 ├── Packages/
 │   ├── SutraCore/             # Domain models, errors, storage paths, privacy-safe logging
 │   ├── SutraConfiguration/    # Typed preferences, onboarding & runtime capability checks
-│   ├── SutraIPC/              # Versioned typed IPC request/response contracts
+│   ├── SutraIPC/              # Versioned XPC server/client, wire codec & SMAppService controller
 │   ├── SutraPersistence/      # SQLite3 connections, WAL, writer lease, migrations, repositories
-│   ├── SutraFileSystem/       # Scan-root validation, discovery, identity, and reconciliation
+│   ├── SutraFileSystem/       # Scan-root validation, discovery, identity, FSEvents watcher
 │   ├── SutraVision/           # On-device Apple Vision OCR wrapper
 │   ├── SutraExtraction/       # TXT, MD, RTF, CSV, JSON, PDFKit, bounded OOXML, and image extractors
 │   ├── SutraProcessing/       # Bounded-concurrency resumable extraction/OCR job worker
@@ -218,7 +218,7 @@ Sutra's visual identity reflects its Sanskrit root *sūtra* ("thread") and its p
 
 - **Icon Mark:** A Midnight Indigo macOS squircle (`#121826`–`#1D273D`) housing a continuous platinum S-thread linking two cool-slate file nodes through a central brushed Copper-Saffron focal node (`#C96428` light / `#E59553` dark).
 - **Typography:** Bilingual **`सूत्र · Sutra`** lockup pairing **Kohinoor Devanagari** (whose *shirorekha* headline echoes the connecting thread) with native **SF Pro**.
-- **In-App Appearance & Theme:** Includes a persisted **System / Light / Dark** appearance switch (synchronized across the main window, onboarding, and floating `NSPanel` overlay via **Settings**, the window toolbar, and `> Switch Light / Dark Appearance`), backed by [`Apps/Sutra/Theme/`](Apps/Sutra/Theme).
+- **In-App Appearance & Theme:** Includes a persisted **System / Light / Dark** appearance switch (synchronized across the main window, onboarding, and floating `NSPanel` overlay via **Settings**, the window toolbar, and `> Switch Light / Dark Appearance`), backed by [`Apps/Sutra/Features/Theme/`](Apps/Sutra/Features/Theme).
 - **Adaptive Assets:**
   - App icon, in-app mark, and menu bar template glyph: [`Apps/Sutra/Resources/Assets.xcassets`](Apps/Sutra/Resources/Assets.xcassets)
   - Light/Dark hero wordmarks and vector SVGs: [`Documentation/Assets/`](Documentation/Assets/)
