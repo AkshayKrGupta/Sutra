@@ -67,7 +67,7 @@ let package = Package(
         ),
         .target(
             name: "SutraProcessing",
-            dependencies: ["SutraCore", "SutraPersistence", "SutraExtraction"],
+            dependencies: ["SutraCore", "SutraPersistence", "SutraExtraction", "SutraSearch"],
             path: "Packages/SutraProcessing"
         ),
         .target(

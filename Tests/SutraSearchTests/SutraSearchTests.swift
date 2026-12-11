@@ -430,4 +430,115 @@ struct SutraSearchTests {
         #expect(ocrRun.totalMatchedCount == 1)
         #expect(ocrRun.results.first?.file.filename == "receipt.png")
     }
+
+    @Test(
+        "PageTextChunker, LocalEmbeddingService, and HybridRetrievalService retrieve scoped page passages via RRF"
+    )
+    func chunkingEmbeddingsAndHybridRetrieval() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/Docs", displayName: "Docs")
+
+        let policyFile = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "pol-1"),
+            path: "/tmp/Docs/Legal/governance-handbook.pdf",
+            filename: "governance-handbook.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 4096,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+        let trashedFile = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "old-1"),
+            path: "/tmp/Docs/Legal/obsolete-retention.pdf",
+            filename: "obsolete-retention.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 1024,
+            createdAt: nil,
+            modifiedAt: nil,
+            status: .trashed
+        )
+
+        let pages = [
+            FilePageRecord(
+                fileID: policyFile.id,
+                pageNumber: 1,
+                label: "Page 1",
+                sourceKind: .pdfText,
+                text: "Overview of company handbook and onboarding expectations."
+            ),
+            FilePageRecord(
+                fileID: policyFile.id,
+                pageNumber: 2,
+                label: "Page 2",
+                sourceKind: .pdfText,
+                text:
+                    "Data retention schedule mandates archiving financial audit logs for seven years."
+            ),
+        ]
+        let trashedPages = [
+            FilePageRecord(
+                fileID: trashedFile.id,
+                pageNumber: 1,
+                label: "Page 1",
+                sourceKind: .pdfText,
+                text: "Data retention schedule obsolete draft five years audit logs."
+            )
+        ]
+
+        // Chunking splits long text into overlapping bounded chunks
+        let longWords = (1...320).map { "clause\($0)" }.joined(separator: " ")
+        let splitChunks = PageTextChunker.chunkPages(
+            fileID: policyFile.id,
+            pages: [
+                FilePageRecord(
+                    fileID: policyFile.id,
+                    pageNumber: 9,
+                    sourceKind: .pdfText,
+                    text: longWords
+                )
+            ],
+            revisionToken: "rev-long",
+            maxWords: 150,
+            overlapWords: 30
+        )
+        #expect(splitChunks.count >= 2)
+        #expect(splitChunks.allSatisfy { $0.pageNumber == 9 && $0.tokenCount <= 150 })
+
+        let embedder = LocalEmbeddingService()
+        let vA = embedder.embed("financial audit retention schedule seven years")
+        let vB = embedder.embed("financial audit retention schedule")
+        let vC = embedder.embed("chocolate cake baking recipe temperature")
+        #expect(!vA.isEmpty)
+        #expect(
+            LocalEmbeddingService.cosineSimilarity(vA, vB)
+                > LocalEmbeddingService.cosineSimilarity(vA, vC))
+
+        let hybrid = HybridRetrievalService(embedder: embedder)
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            try IndexedFileRepository.upsert(policyFile, metadata: nil, on: conn)
+            try IndexedFileRepository.upsert(trashedFile, metadata: nil, on: conn)
+            try hybrid.indexFileChunks(file: policyFile, pages: pages, on: conn)
+            try hybrid.indexFileChunks(file: trashedFile, pages: trashedPages, on: conn)
+        }
+
+        let hits = try await hybrid.retrieve(
+            question: "How long must audit logs be retained?",
+            folderFilter: "Legal",
+            typeFilter: "pdf",
+            limit: 5,
+            in: db
+        )
+        #expect(!hits.isEmpty)
+        #expect(hits.first?.fileID == policyFile.id)
+        #expect(hits.first?.pageNumber == 2)
+        #expect(!hits.contains { $0.fileID == trashedFile.id })
+    }
 }

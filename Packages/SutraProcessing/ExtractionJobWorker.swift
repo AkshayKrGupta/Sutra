@@ -2,6 +2,7 @@ import Foundation
 import SutraCore
 import SutraExtraction
 import SutraPersistence
+import SutraSearch
 
 /// Summary of an extraction/OCR worker pass over `processing_jobs`.
 public struct ExtractionBatchSummary: Sendable, Codable, Equatable {
@@ -39,6 +40,7 @@ private enum JobExecutionOutcome: Sendable {
 public struct ExtractionJobWorker: Sendable {
     private let database: SutraDatabase
     private let coordinator: ExtractionCoordinator
+    private let hybridRetrieval = HybridRetrievalService()
     private let options: ExtractionOptions
     private let maxConcurrentJobs: Int
     private let logger = SutraLogger(category: .processing)
@@ -154,6 +156,11 @@ public struct ExtractionJobWorker: Sendable {
                             on: conn
                         )
                         try SearchIndexRepository.syncFile(fileID: currentFile.id, on: conn)
+                        try hybridRetrieval.indexFileChunks(
+                            file: currentFile,
+                            pages: pageRecords,
+                            on: conn
+                        )
                         try ProcessingJobRepository.markCompleted(
                             jobID: job.id,
                             status: .completed,
