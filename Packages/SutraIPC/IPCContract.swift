@@ -65,6 +65,8 @@ public enum IPCRequest: Sendable, Codable, Equatable {
     case retryFailedJobs
     case analyzeDuplicates(rootID: UUID?, forceRecompute: Bool)
     case analyzeOrganizer(rootID: UUID?)
+    case applyOrganizerMoves(requests: [FileMoveRequest], collisionPolicy: MoveCollisionPolicy)
+    case undoOperationBatch(batchID: UUID, allowCollisionRename: Bool)
     case addTag(fileID: UUID, tag: String, source: String)
     case removeTag(fileID: UUID, tag: String)
     case upsertSmartCollection(SmartCollection)

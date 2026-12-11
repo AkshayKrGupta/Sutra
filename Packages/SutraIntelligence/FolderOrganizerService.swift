@@ -21,6 +21,7 @@ public struct FolderOrganizerService: Sendable {
     public func analyzeFolder(
         rootID: UUID? = nil,
         preferences: SutraPreferences,
+        flattenAlreadyOrganized: Bool = false,
         persistInsights: Bool = true,
         in database: SutraDatabase
     ) async throws -> FolderOrganizationProposal {
@@ -127,11 +128,16 @@ public struct FolderOrganizerService: Sendable {
             )
 
             if let rootPath = resolvedRoot?.path {
+                let alreadyOrganized = Self.isAlreadyUnderCategoryDirectory(
+                    filePath: file.path,
+                    rootPath: rootPath,
+                    category: insight.category
+                )
                 let targetDir = URL(fileURLWithPath: rootPath, isDirectory: true)
                     .appending(path: insight.category, directoryHint: .isDirectory)
                 let proposedDest = targetDir.appending(path: file.filename)
                     .path(percentEncoded: false)
-                if file.path != proposedDest {
+                if file.path != proposedDest && (!alreadyOrganized || flattenAlreadyOrganized) {
                     proposedMoves.append(
                         ProposedFileMove(
                             fileID: file.id,
@@ -139,7 +145,9 @@ public struct FolderOrganizerService: Sendable {
                             sourcePath: file.path,
                             proposedCategory: insight.category,
                             proposedDestinationPath: proposedDest,
-                            reason: "Grouped under \(insight.category) (\(insight.providerKind))"
+                            reason: "Grouped under \(insight.category) (\(insight.providerKind))",
+                            insightSummary: insight.summary,
+                            isAlreadyOrganized: alreadyOrganized
                         )
                     )
                 }
@@ -185,5 +193,24 @@ public struct FolderOrganizerService: Sendable {
             proposedMoves: proposedMoves,
             providerDescription: providerDesc
         )
+    }
+
+    static func isAlreadyUnderCategoryDirectory(
+        filePath: String,
+        rootPath: String,
+        category: String
+    ) -> Bool {
+        let relative: String
+        if filePath.hasPrefix(rootPath + "/") {
+            relative = String(filePath.dropFirst(rootPath.count + 1))
+        } else {
+            relative = filePath
+        }
+        let dirComponents = relative.split(separator: "/").dropLast()
+        let normalizedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return dirComponents.contains {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedCategory
+        }
     }
 }

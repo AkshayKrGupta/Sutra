@@ -483,6 +483,29 @@ struct SutraCLITests {
             #expect(restore.exitCode == .success)
             #expect(FileManager.default.fileExists(atPath: dupB.path(percentEncoded: false)))
         }
+
+        // Dry-run and apply for Organizer moves, followed by undo restore
+        let dryOrganizeApply = await SutraCommandRunner.run(
+            arguments: ["sutra", "organize", "apply", folder.path(percentEncoded: false)],
+            storagePaths: paths
+        )
+        #expect(dryOrganizeApply.exitCode == .success)
+        #expect(dryOrganizeApply.stdout.contains("--apply"))
+        #expect(FileManager.default.fileExists(atPath: dupA.path(percentEncoded: false)))
+
+        let applyOrganize = await SutraCommandRunner.run(
+            arguments: [
+                "sutra", "organize", "apply", folder.path(percentEncoded: false), "--apply",
+                "--json",
+            ],
+            storagePaths: paths
+        )
+        #expect(applyOrganize.exitCode == .success)
+        #expect(!FileManager.default.fileExists(atPath: dupA.path(percentEncoded: false)))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: folder.appending(path: "Finance & Receipts/invoice-a.txt").path(
+                    percentEncoded: false)))
     }
 
     @Test(

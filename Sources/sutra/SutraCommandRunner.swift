@@ -131,8 +131,10 @@ public enum SutraCommandRunner {
                                                 Manage and run saved Smart Collections
               duplicates [--exact] [--similar-images] [--rescan] [--json]
                                                 Detect exact SHA-256 duplicates and visually similar images
-              organize analyse [<path|id>] [--json]
+              organize analyse [<path|id>] [--flatten] [--json]
                                                 Analyze folder composition and propose non-autonomous organization
+              organize apply [<path|id>] [--category <name>] [--collision skip|rename] [--apply] [--json]
+                                                Preview (--apply to execute) recoverable Organizer file moves
               trash <file|id>... --apply [--json]
                                                 Preview (--apply to execute) recoverable moves to macOS Trash
               restore <operation-id> [--rename-on-conflict] [--json]

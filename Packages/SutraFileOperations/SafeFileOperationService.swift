@@ -6,7 +6,7 @@ import SutraPersistence
 /// Executes user-approved, recoverable Trash and Restore operations with live file-identity
 /// revalidation and durable SQLite journaling (`PID/TECHNICAL_DESIGN.md` section 10).
 public struct SafeFileOperationService: Sendable {
-    private let logger = SutraLogger(category: .persistence)
+    let logger = SutraLogger(category: .persistence)
 
     public init() {}
 
@@ -190,10 +190,18 @@ public struct SafeFileOperationService: Sendable {
             )
         }
 
+        if original.operationKind == .move {
+            return try await undoMoveOperation(
+                original: original,
+                allowCollisionRename: allowCollisionRename,
+                in: database
+            )
+        }
+
         guard original.operationKind == .moveToTrash else {
             throw SutraError(
                 code: .unsupportedOperation,
-                userMessage: "Only Move-to-Trash operations can be restored."
+                userMessage: "Only Move-to-Trash or Organizer Move operations can be restored."
             )
         }
 
@@ -299,7 +307,7 @@ public struct SafeFileOperationService: Sendable {
 
     // MARK: - Helpers
 
-    private func validateLiveIdentityAndScope(file: IndexedFile, root: ScanRoot) throws {
+    func validateLiveIdentityAndScope(file: IndexedFile, root: ScanRoot) throws {
         let sourceURL = URL(fileURLWithPath: file.path)
         let rootURL = URL(fileURLWithPath: root.path, isDirectory: true)
         guard SutraStoragePaths.isURL(sourceURL, insideDirectory: rootURL) else {
@@ -352,7 +360,7 @@ public struct SafeFileOperationService: Sendable {
         }
     }
 
-    private func updateRestoredPathAndStatus(
+    func updateRestoredPathAndStatus(
         fileID: UUID,
         newURL: URL,
         updatedAt: Date,

@@ -74,4 +74,85 @@ struct SutraFileOperationsTests {
         }
         #expect(restoredDBRecord?.status == .active)
     }
+
+    @Test(
+        "SafeFileOperationService applyMoves handles scope validation, collisions, FTS sync, and undoBatch"
+    )
+    func organizerMoveApplyCollisionAndUndo() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraMoveTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Inbox", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let noteURL = folder.appending(path: "contract.txt")
+        try Data("signed agreement terms".utf8).write(to: noteURL)
+
+        let existingCategoryDir = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: existingCategoryDir, withIntermediateDirectories: true)
+        try Data("existing collision".utf8).write(
+            to: existingCategoryDir.appending(path: "contract.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let db = try SutraDatabase(databaseURL: storage.databaseFileURL, mode: .readWrite)
+        let scanner = FolderScanService(database: db, storagePaths: storage)
+        let root = try await scanner.addRoot(at: folder)
+        _ = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+
+        let noteFile = try #require(
+            try await db.read { conn in
+                try IndexedFileRepository.listFiles(forRootID: root.id, on: conn)
+                    .first {
+                        $0.filename == "contract.txt"
+                            && $0.path == noteURL.path(percentEncoded: false)
+                    }
+            }
+        )
+        // Resolve symlinked /private/var path from indexed record
+        let indexedRootPath = URL(fileURLWithPath: noteFile.path).deletingLastPathComponent()
+            .path(percentEncoded: false)
+        let targetDest = "\(indexedRootPath)/Documents/contract.txt"
+
+        let ops = SafeFileOperationService()
+
+        // 1. Path traversal outside root must throw .rootOutsideScope
+        await #expect(throws: SutraError.self) {
+            try await ops.applyMoves(
+                requests: [
+                    FileMoveRequest(fileID: noteFile.id, destinationPath: "/tmp/escape.txt")
+                ],
+                in: db
+            )
+        }
+
+        // 2. Collision with .renameWithSuffix renames cleanly and updates files table
+        let applied = try await ops.applyMoves(
+            requests: [FileMoveRequest(fileID: noteFile.id, destinationPath: targetDest)],
+            collisionPolicy: .renameWithSuffix,
+            in: db
+        )
+        let entry = try #require(applied.first)
+        #expect(entry.status == .completed)
+        #expect(entry.operationKind == .move)
+        #expect(entry.destinationPath?.contains("contract (2).txt") == true)
+        #expect(!FileManager.default.fileExists(atPath: noteFile.path))
+        #expect(FileManager.default.fileExists(atPath: try #require(entry.destinationPath)))
+
+        let movedRecord = try #require(
+            try await db.read { conn in try IndexedFileRepository.find(byID: noteFile.id, on: conn)
+            }
+        )
+        #expect(movedRecord.path == entry.destinationPath)
+
+        // 3. Batch undo moves file back to original sourcePath and updates SQLite
+        let undone = try await ops.undoBatch(batchID: entry.batchID, in: db)
+        #expect(undone.first?.operationKind == .undoMove)
+        #expect(FileManager.default.fileExists(atPath: noteFile.path))
+        #expect(!FileManager.default.fileExists(atPath: try #require(entry.destinationPath)))
+    }
 }

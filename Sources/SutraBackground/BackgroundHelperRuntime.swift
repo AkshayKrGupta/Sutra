@@ -218,6 +218,22 @@ public actor BackgroundHelperRuntime: IPCRequestHandling {
                 )
                 return .organizerProposal(proposal)
 
+            case .applyOrganizerMoves(let requests, let collisionPolicy):
+                let entries = try await SafeFileOperationService().applyMoves(
+                    requests: requests,
+                    collisionPolicy: collisionPolicy,
+                    in: db
+                )
+                return .fileOperations(entries)
+
+            case .undoOperationBatch(let batchID, let allowCollisionRename):
+                let entries = try await SafeFileOperationService().undoBatch(
+                    batchID: batchID,
+                    allowCollisionRename: allowCollisionRename,
+                    in: db
+                )
+                return .fileOperations(entries)
+
             case .addTag(let fileID, let tag, let source):
                 let tags = try await SearchService().addTag(
                     tag,

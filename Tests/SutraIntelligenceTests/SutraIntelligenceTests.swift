@@ -71,4 +71,50 @@ struct SutraIntelligenceTests {
         #expect(result.translatedQueryString.contains("type:pdf"))
         #expect(result.translatedQueryString.contains("in:Downloads"))
     }
+
+    @Test(
+        "FolderOrganizerService respects already-organized category subdirectories unless flatten requested"
+    )
+    func organizerHierarchyAwareness() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraHierarchy-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Vault", directoryHint: .isDirectory)
+        let alreadyDir = folder.appending(
+            path: "Finance & Receipts/2026", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: alreadyDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("nested invoice".utf8).write(to: alreadyDir.appending(path: "march-invoice.pdf"))
+        try Data("loose invoice".utf8).write(to: folder.appending(path: "april-invoice.pdf"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let db = try SutraDatabase(databaseURL: storage.databaseFileURL, mode: .readWrite)
+        let scanner = FolderScanService(database: db, storagePaths: storage)
+        let root = try await scanner.addRoot(at: folder)
+        _ = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+
+        let service = FolderOrganizerService()
+        let prefs = SutraPreferences(isOnDeviceAIEnabled: false)
+
+        let standardProposal = try await service.analyzeFolder(
+            rootID: root.id,
+            preferences: prefs,
+            flattenAlreadyOrganized: false,
+            in: db
+        )
+        #expect(standardProposal.proposedMoves.map(\.filename) == ["april-invoice.pdf"])
+        #expect(standardProposal.proposedMoves.first?.insightSummary != nil)
+
+        let flattenedProposal = try await service.analyzeFolder(
+            rootID: root.id,
+            preferences: prefs,
+            flattenAlreadyOrganized: true,
+            in: db
+        )
+        #expect(flattenedProposal.proposedMoves.count == 2)
+    }
 }
