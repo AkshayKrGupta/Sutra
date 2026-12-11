@@ -11,7 +11,7 @@
 | Milestone | Theme | Primary Focus | Target Release | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **M8** | Clean Code & Modularity Foundation | Split monoliths (`SutraCommandRunner`, `SutraAppStore`, `SutraRepositories`), eliminate N+1 DB reads, inject protocol seams | Pre-v0.2 | Completed |
-| **M9** | Search UX Polish, Tags & Smart Collections | Highlighted snippets, overlay preview pane, ergonomic shortcuts, tag UI/CLI, Smart Collections, optional AFM query intent | `v0.2` | Planned |
+| **M9** | Search UX Polish, Tags & Smart Collections | Highlighted snippets, overlay preview pane, ergonomic shortcuts, tag UI/CLI, Smart Collections, optional AFM query intent | `v0.2` | Completed |
 | **M10** | Safe Organizer Apply, Exclusions & Richer Formats | Hierarchy-aware Organizer with journaled Apply/Undo, per-root exclusion globs, iWork/EML/archive-TOC extraction, stepped Onboarding | `v0.3` | Planned |
 | **M11** | Duplicate UX, Scale & At-Rest Security | LSH/BK-tree image clustering, Smart Keep rules, metadata diff & Undo toast, optional DB encryption & shell completions | `v0.4` | Planned |
 | **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` | Planned |
@@ -61,6 +61,8 @@ The v0.1 codebase (`~18,970` lines of Swift) has three high-growth files that co
 ---
 
 ## M9 --- Search UX Polish, Tags & Smart Collections (`v0.2`)
+
+**Status:** Completed (`ADR-033`). Implemented styled FTS5 snippet & matched-page highlighting (`SnippetHighlightFormatting`), `FileDetailPane` matched-page auto-scroll and full-text expansion, sort controls (`Relevance`, `Newest Modified`, `Largest Size`, `Name`), `⌘F` / `⌘1`–`⌘7` shortcuts, Search Overlay v2 (`⌘I` inline preview split pane, ergonomic `⌘C`, dynamic operator chips, inline operational `>` commands), tag CRUD & surfaced `file_insights` across GUI/CLI/XPC, SQLite `v5` Smart Collections (`SmartCollectionRepository`, starter seeding, sidebar group, `sutra collections`), and optional opt-in `SearchQueryInterpreter`.
 
 ### 1. Search & Inspection UX Upgrades
 - **Styled FTS5 Snippet Highlighting:** Parse `[...]` match markers emitted by `SearchIndexRepository` into a structured `SnippetHighlight` / `AttributedString` renderer in `FileResultRow` and `FileDetailPane` using bold + `SutraTheme.copperAccent` tint (never relying on color alone; bold weight preserves accessibility).

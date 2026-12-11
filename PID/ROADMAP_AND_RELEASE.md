@@ -19,7 +19,7 @@ conversational AI or automatic organisation.
 | **M6** | Intelligence, duplicates & safe move-to-Trash operations | Completed |
 | **M7** | Release hardening (local hardening complete; packaging/signing deferred) | In Progress |
 | **M8** | Clean code & modularity refactoring (CLI, `SutraAppStore`, repositories, N+1 removal) | Completed |
-| **M9** | Search UX polish, tags & Smart Collections (`v0.2`) | Planned |
+| **M9** | Search UX polish, tags & Smart Collections (`v0.2`) | Completed |
 | **M10** | Safe Organizer apply, exclusion rules, richer formats & stepped onboarding (`v0.3`) | Planned |
 | **M11** | Duplicate UX, scale optimization (`50k+` images) & at-rest security (`v0.4`) | Planned |
 | **M12** | Ask My Files (`?` mode) & hybrid semantic retrieval (`v0.5`) | Planned |

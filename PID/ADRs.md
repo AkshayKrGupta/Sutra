@@ -369,3 +369,29 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     `WorkspaceFileActionServicing`, and `BackgroundHelperControlling` protocol
     seams so app-layer flows can be unit-tested in `SutraAppTests` without
     invoking live `NSOpenPanel` or `NSWorkspace` side effects.
+
+## ADR-033 --- M9 Search UX polish, tag management, Smart Collections (SQLite v5), and validated query interpretation
+
+**Status:** Accepted
+
+-   Persist SQLite schema `v5` adding `smart_collections` (`SmartCollectionRepository`),
+    idempotently seeding five built-in starter collections once per index (`app_settings`
+    key `"smart_collections_seeded_v1"`) so deleted defaults stay deleted across refreshes.
+-   Upgrade `SearchIndexRepository` with deterministic sort orders (`SearchSortOrder`),
+    standalone `scope:ocr`/`scope:content` filter evaluation when no FTS terms are
+    supplied, tag CRUD synced atomically into `search_index_fts`, and bracketed snippet/page
+    highlight rendering (`SnippetHighlightFormatting`) using `AttributedString` (bold +
+    Copper-Saffron tint).
+-   Extend IPC v5 (`IPCContractVersion.current = 5`) with `.addTag`, `.removeTag`,
+    `.upsertSmartCollection`, and `.deleteSmartCollection` executed through the XPC helper or
+    `SQLiteWriterLease` fallback (`ADR-012`), and add matching `sutra tag`, `sutra collections`,
+    and `sutra search --sort` CLI commands.
+-   Surface `file_tags` (including one-click adoption of AI-suggested tags), `file_insights`,
+    and matched-page jump in `FileDetailPane`, plus an inline `⌘I` preview split pane,
+    ergonomic `⌘C` copy-path handling, dynamic operator chips, and operational `>` commands
+    inside `SearchOverlayView`.
+-   Implement opt-in `SearchQueryInterpreter` (`SutraIntelligence`) powered by Apple
+    Foundation Models when enabled and `.available` with a deterministic rule-based
+    fallback, translating natural-language queries strictly into parsed/validated
+    `SearchQuery` operator strings without generating SQL or delaying normal FTS5 search
+    (`ADR-020`).

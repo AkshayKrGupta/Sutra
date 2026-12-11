@@ -49,9 +49,14 @@ Centre on the active display. - Focus search input immediately. -
 Configurable global keyboard shortcut; no final default shortcut has
 been selected. - Keyboard navigation and visible selection. - Escape
 dismisses. - Outside click dismisses. - Enter opens selected item. -
-Space opens Quick Look. - `⌘↵` reveals in Finder. - `⌘C` copies path. -
-`⌘K` opens action palette. - Provide a route to expand results into the
-main Search window.
+Space (or `⌘Y` anywhere) opens Quick Look. - `⌘I` toggles the inline
+preview split pane (thumbnail, tags, cached insight, and highlighted
+snippet). - `⌘↵` reveals in Finder. - `⌘C` copies selected path
+whenever no search text is highlighted. - `⌘K` opens action palette. -
+Dynamic operator chips reflect the user's scanned roots, tags, and file
+types, and inline `>` commands cover operational triggers (`> Pause Indexing`,
+`> Lock Sutra`, `> Scan <Root>`, `> Copy Database Path`). - Provide a
+route to expand results into the main Search window.
 
 Search hint: \> Search by name, file type or anything written inside
 your documents.
@@ -77,7 +82,12 @@ users to learn operators before they can search.
 Use a standard macOS window with a Finder-inspired sidebar.
 
 Navigation: - Overview - Search - Organizer - Duplicates - Ask My Files
-(deferred) - Collections (deferred) - Locations - Activity - Settings
+(deferred) - Locations - Activity - Settings - **Smart Collections**
+sidebar section (starter + user-saved dynamic filter queries that jump
+straight to Search).
+
+Keyboard shortcuts: `⌘1`--`⌘7` switches primary sidebar sections and
+`⌘F` focuses the Main Search bar from anywhere in the main window.
 
 Use native toolbar controls and standard window behaviour. The main
 window is for deeper management and review, while the overlay is for
