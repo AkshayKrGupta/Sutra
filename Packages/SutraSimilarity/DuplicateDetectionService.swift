@@ -182,30 +182,32 @@ public struct DuplicateDetectionService: Sendable {
             buckets[key, default: []].append(file)
         }
 
-        return buckets.compactMap { key, members in
-            guard members.count >= 2 else { return nil }
-            let sorted = sortDeterministicKeepFirst(members)
-            let items = sorted.enumerated().map { index, file in
-                let dims = dimensionsByID[file.id]
-                return DuplicateFileItem(
-                    file: file,
-                    isSuggestedKeep: index == 0,
-                    pixelWidth: dims?.width,
-                    pixelHeight: dims?.height
+        return
+            buckets
+            .filter { $0.value.count >= 2 }
+            .map { key, members in
+                let sorted = sortDeterministicKeepFirst(members)
+                let items = sorted.enumerated().map { index, file in
+                    let dims = dimensionsByID[file.id]
+                    return DuplicateFileItem(
+                        file: file,
+                        isSuggestedKeep: index == 0,
+                        pixelWidth: dims?.width,
+                        pixelHeight: dims?.height
+                    )
+                }
+                let totalBytes = Int64(members.count) * key.sizeBytes
+                let savings = Int64(max(0, members.count - 1)) * key.sizeBytes
+                return DuplicateGroup(
+                    kind: .exactDuplicate,
+                    sha256: key.sha256,
+                    similarityScore: 1.0,
+                    totalBytes: totalBytes,
+                    potentialSavingsBytes: savings,
+                    items: items
                 )
             }
-            let totalBytes = Int64(members.count) * key.sizeBytes
-            let savings = Int64(max(0, members.count - 1)) * key.sizeBytes
-            return DuplicateGroup(
-                kind: .exactDuplicate,
-                sha256: key.sha256,
-                similarityScore: 1.0,
-                totalBytes: totalBytes,
-                potentialSavingsBytes: savings,
-                items: items
-            )
-        }
-        .sorted { $0.potentialSavingsBytes > $1.potentialSavingsBytes }
+            .sorted { $0.potentialSavingsBytes > $1.potentialSavingsBytes }
     }
 
     public func buildImageSimilarityGroups(
