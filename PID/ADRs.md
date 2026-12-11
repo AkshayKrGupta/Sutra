@@ -395,3 +395,28 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     fallback, translating natural-language queries strictly into parsed/validated
     `SearchQuery` operator strings without generating SQL or delaying normal FTS5 search
     (`ADR-020`).
+
+## ADR-034 --- M10 SQLite v6 exclusions, richer formats, and journaled Organizer moves
+
+**Status:** Accepted
+
+-   Persist SQLite schema `v6` adding `exclusion_patterns_json` on `scan_roots` (guarded by
+    column inspection in `ScanRootRepository` for safe `v1` upgrade paths) alongside
+    `ScanRootExclusionMatcher`. Enforce exclusions symmetrically in `DirectoryDiscoverer`
+    (calling `skipDescendants()` strictly on matching directories), `FolderScanService`
+    (pruning newly excluded records cleanly), `FolderWatcherService` (`FSEvents` path
+    filtering), `RootExclusionsSheet`, IPC v6 (`.updateRootExclusions`), and `sutra roots exclude`.
+-   Extend `SutraExtraction` with bounded, `AppKit`-free extractors for Apple iWork
+    (`.pages`, `.numbers`, `.key` XML/package/IWA text runs via `IWorkDocumentExtractor`),
+    RFC 5322 emails (`.eml` headers and text/HTML body via `EmailDocumentExtractor`), and
+    non-recursive archive tables of contents (`.zip` via `BoundedZipArchiveReader`, POSIX `.tar`,
+    and RFC 1952 `.gz` via `ArchiveTOCExtractor`) without extracting payloads to disk.
+-   Make `FolderOrganizerService` hierarchy-aware (respecting files already inside matching
+    category subdirectories unless `flattenAlreadyOrganized` is true) and surface per-file
+    `FileInsightRecord.summary` values on `ProposedFileMove`.
+-   Implement recoverable Folder Organizer execution in `SafeFileOperationService.applyMoves`
+    and `undoBatch` (`FileOperationKind.move` / `.undoMove`, `MoveCollisionPolicy`),
+    validating live revision identity and destination containment within the owning
+    `ScanRoot`, updating `files.path` and `search_index_fts`, and exposing explicit review,
+    Apply, and Undo across `OrganizerView`, IPC v6 (`.applyOrganizerMoves`,
+    `.undoOperationBatch`), and `sutra organize apply` (dry-run by default without `--apply`).

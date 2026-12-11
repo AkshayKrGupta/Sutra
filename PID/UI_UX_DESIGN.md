@@ -105,8 +105,11 @@ Avoid vanity metrics and large dashboard cards.
 
 ### Locations
 
--   List user-selected roots.
--   Show permission/access status and last indexed time.
+-   List user-selected roots with indexed file count, total bytes, and
+    extraction coverage metrics.
+-   Show permission/access status, last indexed time, and editable
+    per-root exclusion patterns (`Exclusions…` sheet with live ignored-path
+    preview).
 -   Add/remove locations explicitly.
 -   Explain that removing a location removes it from indexing; make the
     index-data deletion choice clear.
@@ -114,10 +117,12 @@ Avoid vanity metrics and large dashboard cards.
 
 ### Activity
 
--   Show current and recent scan/processing work.
+-   Show current and recent scan/processing work, including live
+    `"Preparing X / Y files…"` progress in Activity and a dismissible
+    bottom progress strip in the main window.
 -   Use plain-language status and progress.
 -   Explain skipped or failed files.
--   Provide pause/resume/retry where appropriate.
+-   Provide inline pause/resume and retry controls where appropriate.
 -   Do not expose internal queue terminology to beginners.
 
 ### Duplicates
@@ -131,12 +136,16 @@ Avoid vanity metrics and large dashboard cards.
 
 ### Organizer
 
--   Begin with folder analysis.
+-   Begin with hierarchy-aware folder analysis (skipping files already
+    under matching category subfolders unless flattening is enabled).
 -   Show type distribution, large files and duplicate overview.
--   Present suggested categories and proposed moves as a reviewable
-    plan.
--   No autonomous move action.
--   Clearly distinguish a suggestion from an applied change.
+-   Present collapsible destination-folder move groups with insight
+    rationales, editable target folder names, and per-item/category
+    checkboxes.
+-   Require an explicit confirmation summary sheet (`MoveCollisionPolicy`:
+    skip or rename with suffix) before calling `SafeFileOperationService`,
+    with one-click **Undo Batch** recovery.
+-   No autonomous move action; clearly distinguish proposed vs applied changes.
 
 ### Settings
 
@@ -151,10 +160,11 @@ section.
 
 ## 8. Onboarding
 
-Short, skippable, contextual: 1. Welcome/privacy. 2. Choose folders. 3.
-Start metadata indexing and deterministic search. 4. Optional on-device
-AI status and setup guidance. 5. Optional login helper. 6. Optional app
-lock. 7. Finish and demonstrate shortcut/search.
+Guided, skippable, 4-step wizard with progress dots and Back/Next/Skip:
+1. Welcome & privacy guarantee (+ appearance choice).
+2. Choose explicit folders.
+3. Quick search global shortcut presets.
+4. Optional LaunchAgent background helper, on-device AI insights, and App Lock.
 
 Do not make AFM, helper setup or app lock mandatory.
 

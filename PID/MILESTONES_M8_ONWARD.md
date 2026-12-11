@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **M8** | Clean Code & Modularity Foundation | Split monoliths (`SutraCommandRunner`, `SutraAppStore`, `SutraRepositories`), eliminate N+1 DB reads, inject protocol seams | Pre-v0.2 | Completed |
 | **M9** | Search UX Polish, Tags & Smart Collections | Highlighted snippets, overlay preview pane, ergonomic shortcuts, tag UI/CLI, Smart Collections, optional AFM query intent | `v0.2` | Completed |
-| **M10** | Safe Organizer Apply, Exclusions & Richer Formats | Hierarchy-aware Organizer with journaled Apply/Undo, per-root exclusion globs, iWork/EML/archive-TOC extraction, stepped Onboarding | `v0.3` | Planned |
+| **M10** | Safe Organizer Apply, Exclusions & Richer Formats | Hierarchy-aware Organizer with journaled Apply/Undo, per-root exclusion globs, iWork/EML/archive-TOC extraction, stepped Onboarding | `v0.3` | Completed |
 | **M11** | Duplicate UX, Scale & At-Rest Security | LSH/BK-tree image clustering, Smart Keep rules, metadata diff & Undo toast, optional DB encryption & shell completions | `v0.4` | Planned |
 | **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` | Planned |
 | **M13** | Clean Code Governance, Profiling & E2E Test Hardening | Swift 6 concurrency/memory benchmarks, CI complexity/file-size guardrails, full GUI/Overlay/XPC integration & VoiceOver test suites | `v0.5+` / Continuous | Planned |
@@ -104,6 +104,8 @@ The v0.1 codebase (`~18,970` lines of Swift) has three high-growth files that co
 ---
 
 ## M10 --- Safe Organizer Apply, Exclusion Rules & Richer Formats (`v0.3`)
+
+**Status:** Completed (`ADR-034`). Added SQLite `v6` per-root exclusion patterns (`ScanRootExclusionMatcher`, `DirectoryDiscoverer` directory descendant skipping, `FolderWatcherService` `FSEvents` filtering, `RootExclusionsSheet`, `sutra roots exclude`), richer document/archive extractors (`IWorkDocumentExtractor`, `EmailDocumentExtractor`, `ArchiveTOCExtractor`), hierarchy-aware `FolderOrganizerService` + journaled `SafeFileOperationService.applyMoves` / `undoBatch` + `OrganizerView` / `sutra organize apply`, 4-step `OnboardingView` wizard, per-root `LocationsView` metrics, and live `ActivityView` / `MainWindowView` progress strip with Pause/Resume.
 
 ### 1. Folder Organizer Review & Safe Apply (`ADR-022` Evolution)
 - **Hierarchy-Aware Proposals (`FolderOrganizerService`):**
