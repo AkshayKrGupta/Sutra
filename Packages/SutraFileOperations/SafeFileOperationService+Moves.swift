@@ -82,31 +82,47 @@ extension SafeFileOperationService {
         return entries
     }
 
-    /// Reverses all `.completed` `.move` operations belonging to `batchID`.
+    /// Reverses all `.completed` `.move` or `.moveToTrash` operations belonging to `batchID`.
     public func undoBatch(
         batchID: UUID,
         allowCollisionRename: Bool = true,
         in database: SutraDatabase
     ) async throws -> [FileOperationJournalEntry] {
-        let completedMoves = try await database.read { conn in
+        let completedEntries = try await database.read { conn in
             try FileOperationJournalRepository.listRecent(limit: 500, on: conn).filter {
-                $0.batchID == batchID && $0.operationKind == .move && $0.status == .completed
+                $0.batchID == batchID
+                    && ($0.operationKind == .move || $0.operationKind == .moveToTrash)
+                    && $0.status == .completed
             }
         }
-        guard !completedMoves.isEmpty else {
+        guard !completedEntries.isEmpty else {
             throw SutraError(
                 code: .invalidInput,
-                userMessage: "No completed move operations were found for that batch."
+                userMessage: "No completed move or Trash operations were found for that batch."
             )
         }
         var results: [FileOperationJournalEntry] = []
-        for entry in completedMoves {
-            let undone = try await undoMoveOperation(
-                original: entry,
-                allowCollisionRename: allowCollisionRename,
-                in: database
-            )
-            results.append(undone)
+        for entry in completedEntries {
+            switch entry.operationKind {
+            case .move:
+                results.append(
+                    try await undoMoveOperation(
+                        original: entry,
+                        allowCollisionRename: allowCollisionRename,
+                        in: database
+                    )
+                )
+            case .moveToTrash:
+                results.append(
+                    try await restore(
+                        operationID: entry.id,
+                        allowCollisionRename: allowCollisionRename,
+                        in: database
+                    )
+                )
+            case .restoreFromTrash, .undoMove:
+                break
+            }
         }
         return results
     }

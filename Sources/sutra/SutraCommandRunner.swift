@@ -35,6 +35,8 @@ public enum SutraCommandRunner {
             return await StatusDoctorCommands.handleStatus(arguments: rest, context: context)
         case "doctor":
             return await StatusDoctorCommands.handleDoctor(arguments: rest, context: context)
+        case "completions":
+            return CompletionsCommand.handleCompletions(arguments: rest)
         case "roots":
             return await RootsScanCommands.handleRoots(arguments: rest, context: context)
         case "scan":
@@ -152,6 +154,7 @@ public enum SutraCommandRunner {
               reset [--include-preferences] [--apply] [--json]
                                                 Preview (--apply to remove) local Sutra index and caches
               doctor [--json]                   Run local database and diagnostic checks
+              completions <zsh|bash|fish>       Print shell completion script to stdout
               version                           Print version information
               help                              Show this help message
             """ + "\n"

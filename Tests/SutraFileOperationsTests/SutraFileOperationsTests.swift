@@ -155,4 +155,50 @@ struct SutraFileOperationsTests {
         #expect(FileManager.default.fileExists(atPath: noteFile.path))
         #expect(!FileManager.default.fileExists(atPath: try #require(entry.destinationPath)))
     }
+
+    @Test("SafeFileOperationService undoBatch restores a multi-file Trash batch cleanly")
+    func undoBatchRestoresTrashBatch() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraTrashBatch-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Photos", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let aURL = folder.appending(path: "a.txt")
+        let bURL = folder.appending(path: "b.txt")
+        try Data("alpha".utf8).write(to: aURL)
+        try Data("beta".utf8).write(to: bURL)
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let db = try SutraDatabase(databaseURL: storage.databaseFileURL, mode: .readWrite)
+        let scanner = FolderScanService(database: db, storagePaths: storage)
+        let root = try await scanner.addRoot(at: folder)
+        _ = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+
+        let files = try await db.read { conn in
+            try IndexedFileRepository.listFiles(forRootID: root.id, on: conn)
+        }
+        let ops = SafeFileOperationService()
+        let trashed = try await ops.moveToTrash(fileIDs: files.map(\.id), in: db)
+        let batchID = try #require(trashed.first?.batchID)
+        defer {
+            for entry in trashed {
+                if let trashStr = entry.trashURLString, let url = URL(string: trashStr) {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+        }
+
+        let restored = try await ops.undoBatch(batchID: batchID, in: db)
+        #expect(restored.count == 2)
+        #expect(
+            restored.allSatisfy { $0.operationKind == .restoreFromTrash && $0.status == .completed }
+        )
+        #expect(FileManager.default.fileExists(atPath: aURL.path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: bURL.path(percentEncoded: false)))
+    }
 }

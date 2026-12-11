@@ -661,4 +661,39 @@ struct SutraCLITests {
         #expect(excludeRemove.exitCode == .success)
         #expect(!excludeRemove.stdout.contains("*.draft"))
     }
+
+    @Test("Shell completions emit zsh, bash, and fish scripts to stdout without modifying dotfiles")
+    func shellCompletionsGeneration() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let zshResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "completions", "zsh"],
+            storagePaths: paths
+        )
+        #expect(zshResult.exitCode == .success)
+        #expect(zshResult.stdout.contains("#compdef sutra"))
+        #expect(zshResult.stdout.contains("compdef _sutra sutra"))
+
+        let bashResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "completions", "bash"],
+            storagePaths: paths
+        )
+        #expect(bashResult.exitCode == .success)
+        #expect(bashResult.stdout.contains("_sutra_completions()"))
+        #expect(bashResult.stdout.contains("complete -F _sutra_completions sutra"))
+
+        let fishResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "completions", "fish"],
+            storagePaths: paths
+        )
+        #expect(fishResult.exitCode == .success)
+        #expect(fishResult.stdout.contains("complete -c sutra"))
+
+        let badShell = await SutraCommandRunner.run(
+            arguments: ["sutra", "completions", "powershell"],
+            storagePaths: paths
+        )
+        #expect(badShell.exitCode == .invalidArguments)
+    }
 }

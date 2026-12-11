@@ -16,6 +16,7 @@ public struct DoctorReport: Sendable, Codable, Equatable {
     public let databaseExists: Bool
     public let schemaVersion: Int
     public let databaseIntegrityOK: Bool?
+    public let databaseOwnerOnlyPermissions: Bool?
     public let scanRootCount: Int
     public let accessibleRootCount: Int
     public let inaccessibleRootPaths: [String]
@@ -40,6 +41,7 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         databaseExists: Bool,
         schemaVersion: Int,
         databaseIntegrityOK: Bool?,
+        databaseOwnerOnlyPermissions: Bool? = nil,
         scanRootCount: Int,
         accessibleRootCount: Int = 0,
         inaccessibleRootPaths: [String] = [],
@@ -63,6 +65,7 @@ public struct DoctorReport: Sendable, Codable, Equatable {
         self.databaseExists = databaseExists
         self.schemaVersion = schemaVersion
         self.databaseIntegrityOK = databaseIntegrityOK
+        self.databaseOwnerOnlyPermissions = databaseOwnerOnlyPermissions
         self.scanRootCount = scanRootCount
         self.accessibleRootCount = accessibleRootCount
         self.inaccessibleRootPaths = inaccessibleRootPaths
@@ -193,6 +196,7 @@ enum StatusDoctorCommands {
         let dbExists = context.databaseExists
         var schemaVersion = 0
         var integrityOK: Bool?
+        var ownerOnlyPerms: Bool?
         var snapshot: IndexHealthSnapshot?
         var accessibleRootCount = 0
         var inaccessibleRootPaths: [String] = []
@@ -211,6 +215,9 @@ enum StatusDoctorCommands {
                 )
                 schemaVersion = try await db.currentSchemaVersion()
                 integrityOK = try await db.verifyIntegrity()
+                ownerOnlyPerms = SQLiteConnection.hasOwnerOnlyPermissions(
+                    forDatabaseURL: context.storagePaths.databaseFileURL
+                )
                 let diagnostics = try await db.read { conn in
                     (
                         try IndexDiagnosticsRepository.fetchSnapshot(on: conn),
@@ -254,6 +261,7 @@ enum StatusDoctorCommands {
             databaseExists: dbExists,
             schemaVersion: schemaVersion,
             databaseIntegrityOK: integrityOK,
+            databaseOwnerOnlyPermissions: ownerOnlyPerms,
             scanRootCount: snapshot?.scanRootCount ?? 0,
             accessibleRootCount: accessibleRootCount,
             inaccessibleRootPaths: inaccessibleRootPaths,
@@ -307,6 +315,13 @@ enum StatusDoctorCommands {
             "\(report.scanRootCount) (accessible: \(report.accessibleRootCount), inaccessible: \(report.inaccessibleRootPaths.count))"
         let helperSuffix = helperDetail.map { " (\($0.statusSummary))" } ?? ""
 
+        let permLabel =
+            switch report.databaseOwnerOnlyPermissions {
+            case .some(true): "0600 (owner-only)"
+            case .some(false): "permissive"
+            case .none: "not-created"
+            }
+
         var output = """
             Sutra Doctor (\(report.buildInfo.milestone))
             - Version: \(report.buildInfo.version) (\(report.buildInfo.architecture))
@@ -316,7 +331,7 @@ enum StatusDoctorCommands {
             - FTS5 Search: \(fts5Label)
             - Apple Foundation Models: \(afmDescription)
             - Database Path: \(report.databasePath) (exists: \(report.databaseExists ? "yes" : "no"))
-            - Schema Version: v\(report.schemaVersion) (integrity: \(integrityLabel))
+            - Schema Version: v\(report.schemaVersion) (integrity: \(integrityLabel), permissions: \(permLabel))
             - Scan Roots: \(rootSummary)
             - Active Files: \(report.activeFileCount) (extracted records: \(report.extractedContentCount))
             - Jobs: queued=\(report.queuedJobCount), failed=\(report.failedJobCount), skipped=\(report.skippedJobCount)
