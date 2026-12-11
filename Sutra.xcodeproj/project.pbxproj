@@ -71,6 +71,14 @@
 		AA0000030000000000000012 /* SutraSimilarity in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000010 /* SutraSimilarity */; };
 		AA0000030000000000000013 /* SutraFileOperations in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000011 /* SutraFileOperations */; };
 		AA0000030000000000000014 /* SutraIntelligence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000030000000000000012 /* SutraIntelligence */; };
+		AA0000030000000000000015 /* CLICommandContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000029 /* CLICommandContext.swift */; };
+		AA0000030000000000000016 /* StatusDoctorCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000030 /* StatusDoctorCommands.swift */; };
+		AA0000030000000000000017 /* RootsScanCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000031 /* RootsScanCommands.swift */; };
+		AA0000030000000000000018 /* FilesInspectQueueCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000032 /* FilesInspectQueueCommands.swift */; };
+		AA0000030000000000000019 /* SearchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000033 /* SearchCommand.swift */; };
+		AA0000030000000000000020 /* DuplicatesOrganizeCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000034 /* DuplicatesOrganizeCommands.swift */; };
+		AA0000030000000000000021 /* TrashRestoreHistoryCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000035 /* TrashRestoreHistoryCommands.swift */; };
+		AA0000030000000000000022 /* PreferencesMaintenanceCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000036 /* PreferencesMaintenanceCommands.swift */; };
 		AA0000040000000000000001 /* SutraAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000007 /* SutraAppTests.swift */; };
 		AA0000040000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000001 /* SutraCore */; };
 		AA0000040000000000000003 /* SutraPersistence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000040000000000000002 /* SutraPersistence */; };
@@ -156,6 +164,14 @@
 		BB0000010000000000000026 /* DuplicatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesView.swift; sourceTree = "<group>"; };
 		BB0000010000000000000027 /* OrganizerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrganizerView.swift; sourceTree = "<group>"; };
 		BB0000010000000000000028 /* AppLockOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockOverlayView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000029 /* CLICommandContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLICommandContext.swift; sourceTree = "<group>"; };
+		BB0000010000000000000030 /* StatusDoctorCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusDoctorCommands.swift; sourceTree = "<group>"; };
+		BB0000010000000000000031 /* RootsScanCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootsScanCommands.swift; sourceTree = "<group>"; };
+		BB0000010000000000000032 /* FilesInspectQueueCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesInspectQueueCommands.swift; sourceTree = "<group>"; };
+		BB0000010000000000000033 /* SearchCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchCommand.swift; sourceTree = "<group>"; };
+		BB0000010000000000000034 /* DuplicatesOrganizeCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesOrganizeCommands.swift; sourceTree = "<group>"; };
+		BB0000010000000000000035 /* TrashRestoreHistoryCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrashRestoreHistoryCommands.swift; sourceTree = "<group>"; };
+		BB0000010000000000000036 /* PreferencesMaintenanceCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesMaintenanceCommands.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -433,8 +449,24 @@
 			children = (
 				BB0000010000000000000005 /* SutraCLI.swift */,
 				BB0000010000000000000006 /* SutraCommandRunner.swift */,
+				BB0000010000000000000029 /* CLICommandContext.swift */,
+				GG0000020000000000000004 /* Commands */,
 			);
 			path = sutra;
+			sourceTree = "<group>";
+		};
+		GG0000020000000000000004 /* Commands */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000030 /* StatusDoctorCommands.swift */,
+				BB0000010000000000000031 /* RootsScanCommands.swift */,
+				BB0000010000000000000032 /* FilesInspectQueueCommands.swift */,
+				BB0000010000000000000033 /* SearchCommand.swift */,
+				BB0000010000000000000034 /* DuplicatesOrganizeCommands.swift */,
+				BB0000010000000000000035 /* TrashRestoreHistoryCommands.swift */,
+				BB0000010000000000000036 /* PreferencesMaintenanceCommands.swift */,
+			);
+			path = Commands;
 			sourceTree = "<group>";
 		};
 		GG0000030000000000000001 /* Tests */ = {
@@ -695,6 +727,14 @@
 			files = (
 				AA0000030000000000000001 /* SutraCLI.swift in Sources */,
 				AA0000030000000000000002 /* SutraCommandRunner.swift in Sources */,
+				AA0000030000000000000015 /* CLICommandContext.swift in Sources */,
+				AA0000030000000000000016 /* StatusDoctorCommands.swift in Sources */,
+				AA0000030000000000000017 /* RootsScanCommands.swift in Sources */,
+				AA0000030000000000000018 /* FilesInspectQueueCommands.swift in Sources */,
+				AA0000030000000000000019 /* SearchCommand.swift in Sources */,
+				AA0000030000000000000020 /* DuplicatesOrganizeCommands.swift in Sources */,
+				AA0000030000000000000021 /* TrashRestoreHistoryCommands.swift in Sources */,
+				AA0000030000000000000022 /* PreferencesMaintenanceCommands.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
