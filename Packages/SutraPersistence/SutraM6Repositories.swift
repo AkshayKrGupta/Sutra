@@ -50,6 +50,35 @@ public enum FileHashRepository {
         return record
     }
 
+    /// Batch-fetches hash records keyed by file UUID, optionally filtering by matching revision token.
+    public static func findByFileIDs(
+        _ fileIDs: [UUID],
+        matchingRevisions: [UUID: String]? = nil,
+        on conn: SQLiteConnection
+    ) throws -> [UUID: FileHashRecord] {
+        var result: [UUID: FileHashRecord] = [:]
+        try SQLiteBatchQuery.forEachUniqueUUIDChunk(fileIDs) { chunk, placeholders in
+            let stmt = try conn.prepare(
+                """
+                SELECT file_id, file_revision_token, size_bytes, sha256_hex, dhash_hex, feature_print_data, computed_at
+                FROM file_hashes
+                WHERE file_id IN (\(placeholders));
+                """
+            )
+            try SQLiteBatchQuery.bindUUIDs(chunk, to: stmt)
+            while try stmt.step() {
+                guard let record = decodeRecord(from: stmt) else { continue }
+                if let expected = matchingRevisions?[record.fileID],
+                    record.fileRevisionToken != expected
+                {
+                    continue
+                }
+                result[record.fileID] = record
+            }
+        }
+        return result
+    }
+
     public static func delete(fileID: UUID, on conn: SQLiteConnection) throws {
         let stmt = try conn.prepare("DELETE FROM file_hashes WHERE file_id = ?;")
         try stmt.bind(fileID.uuidString, at: 1)
@@ -128,6 +157,35 @@ public enum FileInsightRepository {
             return nil
         }
         return record
+    }
+
+    /// Batch-fetches cached insights keyed by file UUID, optionally filtering by matching revision token.
+    public static func findByFileIDs(
+        _ fileIDs: [UUID],
+        matchingRevisions: [UUID: String]? = nil,
+        on conn: SQLiteConnection
+    ) throws -> [UUID: FileInsightRecord] {
+        var result: [UUID: FileInsightRecord] = [:]
+        try SQLiteBatchQuery.forEachUniqueUUIDChunk(fileIDs) { chunk, placeholders in
+            let stmt = try conn.prepare(
+                """
+                SELECT file_id, category, summary, suggested_tags_json, provider_kind, file_revision_token, generated_at
+                FROM file_insights
+                WHERE file_id IN (\(placeholders));
+                """
+            )
+            try SQLiteBatchQuery.bindUUIDs(chunk, to: stmt)
+            while try stmt.step() {
+                guard let record = decodeRecord(from: stmt) else { continue }
+                if let expected = matchingRevisions?[record.fileID],
+                    record.fileRevisionToken != expected
+                {
+                    continue
+                }
+                result[record.fileID] = record
+            }
+        }
+        return result
     }
 
     private static func decodeRecord(from stmt: SQLiteStatement) -> FileInsightRecord? {

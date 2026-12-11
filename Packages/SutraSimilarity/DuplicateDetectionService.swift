@@ -38,18 +38,15 @@ public struct DuplicateDetectionService: Sendable {
 
         var cachedHashes: [UUID: FileHashRecord] = [:]
         if !forceRecompute {
+            let revisionsByID = Dictionary(
+                uniqueKeysWithValues: activeFiles.map { ($0.id, $0.identity.revisionToken) }
+            )
             cachedHashes = try await database.read { conn in
-                var map: [UUID: FileHashRecord] = [:]
-                for file in activeFiles {
-                    if let record = try FileHashRepository.find(
-                        fileID: file.id,
-                        matchingRevision: file.identity.revisionToken,
-                        on: conn
-                    ) {
-                        map[file.id] = record
-                    }
-                }
-                return map
+                try FileHashRepository.findByFileIDs(
+                    activeFiles.map(\.id),
+                    matchingRevisions: revisionsByID,
+                    on: conn
+                )
             }
         }
 

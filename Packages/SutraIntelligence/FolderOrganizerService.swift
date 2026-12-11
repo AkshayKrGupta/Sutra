@@ -82,23 +82,23 @@ public struct FolderOrganizerService: Sendable {
         var newInsights: [FileInsightRecord] = []
         var usedAFM = false
 
+        let revisionsByID = Dictionary(
+            uniqueKeysWithValues: activeFiles.map { ($0.id, $0.identity.revisionToken) }
+        )
         let cachedAndExcerpts = try await database.read {
             conn -> ([UUID: FileInsightRecord], [UUID: String]) in
-            var insightsMap: [UUID: FileInsightRecord] = [:]
-            var excerptsMap: [UUID: String] = [:]
-            for file in activeFiles {
-                if let cached = try FileInsightRepository.find(
-                    fileID: file.id,
-                    matchingRevision: file.identity.revisionToken,
-                    on: conn
-                ) {
-                    insightsMap[file.id] = cached
-                } else if let content = try FileContentRepository.find(fileID: file.id, on: conn),
-                    !content.fullText.isEmpty
-                {
-                    excerptsMap[file.id] = String(content.fullText.prefix(600))
-                }
-            }
+            let allIDs = activeFiles.map(\.id)
+            let insightsMap = try FileInsightRepository.findByFileIDs(
+                allIDs,
+                matchingRevisions: revisionsByID,
+                on: conn
+            )
+            let missingInsightIDs = allIDs.filter { insightsMap[$0] == nil }
+            let excerptsMap = try FileContentRepository.findExcerptsByFileIDs(
+                missingInsightIDs,
+                maxLength: 600,
+                on: conn
+            )
             return (insightsMap, excerptsMap)
         }
 

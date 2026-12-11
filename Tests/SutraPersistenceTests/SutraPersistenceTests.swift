@@ -574,4 +574,106 @@ struct SutraPersistenceTests {
         #expect(page1.first?.file.filename == "file-01.txt")
         #expect(page2.first?.file.filename == "file-11.txt")
     }
+
+    @Test("Batch repository queries chunk across >450 IDs and honor revision tokens")
+    func batchRepositoryQueries() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/batch", displayName: "batch")
+        let files: [IndexedFile] = (0..<520).map { idx in
+            IndexedFile(
+                rootID: root.id,
+                identity: FileIdentity(revisionToken: "rev-\(idx)"),
+                path: "/tmp/batch/doc-\(idx).txt",
+                filename: "doc-\(idx).txt",
+                fileExtension: "txt",
+                uti: "public.plain-text",
+                sizeBytes: 100,
+                createdAt: nil,
+                modifiedAt: nil
+            )
+        }
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            for (idx, file) in files.enumerated() {
+                try IndexedFileRepository.upsert(file, metadata: nil, on: conn)
+                if idx < 2 {
+                    let content = FileContentRecord(
+                        fileID: file.id,
+                        extractorID: "plain-text",
+                        extractorVersion: "1",
+                        status: .extracted,
+                        fullText: idx == 0 ? String(repeating: "A", count: 800) : "",
+                        pageCount: 1,
+                        characterCount: idx == 0 ? 800 : 0,
+                        fileRevisionToken: file.identity.revisionToken
+                    )
+                    try FileContentRepository.upsert(content, pages: [], on: conn)
+
+                    try FileHashRepository.upsert(
+                        FileHashRecord(
+                            fileID: file.id,
+                            fileRevisionToken: idx == 0 ? file.identity.revisionToken : "stale",
+                            sizeBytes: file.sizeBytes,
+                            sha256Hex: "abc\(idx)"
+                        ),
+                        on: conn
+                    )
+                    try FileInsightRepository.upsert(
+                        FileInsightRecord(
+                            fileID: file.id,
+                            category: "Documents",
+                            summary: "Summary \(idx)",
+                            suggestedTags: ["doc"],
+                            providerKind: "deterministic",
+                            fileRevisionToken: idx == 0 ? file.identity.revisionToken : "stale"
+                        ),
+                        on: conn
+                    )
+                }
+            }
+        }
+
+        let idsWithDuplicates = files.map(\.id) + [files[0].id, UUID()]
+        let revisions = Dictionary(
+            uniqueKeysWithValues: files.map { ($0.id, $0.identity.revisionToken) }
+        )
+
+        let (loadedFiles, excerpts, hashes, insights) = try await db.read { conn in
+            (
+                try IndexedFileRepository.findByFileIDs(idsWithDuplicates, on: conn),
+                try FileContentRepository.findExcerptsByFileIDs(
+                    [files[0].id, files[1].id],
+                    maxLength: 120,
+                    on: conn
+                ),
+                try FileHashRepository.findByFileIDs(
+                    [files[0].id, files[1].id],
+                    matchingRevisions: revisions,
+                    on: conn
+                ),
+                try FileInsightRepository.findByFileIDs(
+                    [files[0].id, files[1].id],
+                    matchingRevisions: revisions,
+                    on: conn
+                )
+            )
+        }
+
+        #expect(loadedFiles.count == 520)
+        #expect(excerpts.count == 1)
+        #expect(excerpts[files[0].id]?.count == 120)
+        #expect(hashes.count == 1)
+        #expect(hashes[files[0].id]?.sha256Hex == "abc0")
+        #expect(insights.count == 1)
+        #expect(insights[files[0].id]?.category == "Documents")
+
+        let emptyFiles = try await db.read { conn in
+            try IndexedFileRepository.findByFileIDs([], on: conn)
+        }
+        #expect(emptyFiles.isEmpty)
+    }
 }

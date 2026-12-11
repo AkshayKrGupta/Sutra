@@ -789,14 +789,10 @@ final class SutraAppStore {
                 limit: 50,
                 on: conn
             )
-            var issueFiles: [UUID: IndexedFile] = [:]
-            for issue in issues {
-                if issueFiles[issue.fileID] == nil,
-                    let file = try IndexedFileRepository.find(byID: issue.fileID, on: conn)
-                {
-                    issueFiles[issue.fileID] = file
-                }
-            }
+            let issueFiles = try IndexedFileRepository.findByFileIDs(
+                issues.map(\.fileID),
+                on: conn
+            )
             let files = try IndexedFileRepository.listSummaries(
                 rootID: rootFilter,
                 status: statusFilter,
