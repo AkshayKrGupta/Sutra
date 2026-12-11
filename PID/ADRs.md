@@ -347,3 +347,25 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     and `.available`, falling back deterministically with zero autonomous moves,
     plus optional `LocalAuthentication` GUI App Lock (`SutraAuthentication`)
     that clearly discloses it does not encrypt the database (`ADR-008`).
+
+## ADR-032 --- M8 aggregate repositories, modular CLI handlers, and protocol-injected app coordinators
+
+**Status:** Accepted
+
+-   Split `Packages/SutraPersistence/SutraRepositories.swift` into one file per
+    aggregate (`ScanRootRepository`, `IndexedFileRepository`,
+    `ScanSessionRepository`, `ProcessingJobRepository`, `FileContentRepository`)
+    backed by chunked `SQLiteBatchQuery` `IN (...)` helpers (`<= 450` UUIDs per
+    statement) to eliminate N+1 database read loops in
+    `DuplicateDetectionService`, `FolderOrganizerService`, and
+    `SutraAppStore.refreshAllState`.
+-   Decompose `Sources/sutra/SutraCommandRunner.swift` into a thin router plus
+    `CLICommandContext` and focused domain command handlers under
+    `Sources/sutra/Commands/`, keeping CLI targets free of GUI imports.
+-   Decompose `Apps/Sutra/App/SutraAppStore.swift` into four cohesive
+    `@MainActor @Observable` feature coordinators (`LocationsCoordinator`,
+    `SearchCoordinator`, `DuplicatesOrganizerCoordinator`,
+    `SecurityPreferencesCoordinator`) behind `FolderPickerServicing`,
+    `WorkspaceFileActionServicing`, and `BackgroundHelperControlling` protocol
+    seams so app-layer flows can be unit-tested in `SutraAppTests` without
+    invoking live `NSOpenPanel` or `NSWorkspace` side effects.

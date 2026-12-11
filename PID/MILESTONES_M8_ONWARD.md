@@ -8,18 +8,20 @@
 
 ## Summary Table
 
-| Milestone | Theme | Primary Focus | Target Release |
-| :--- | :--- | :--- | :--- |
-| **M8** | Clean Code & Modularity Foundation | Split monoliths (`SutraCommandRunner`, `SutraAppStore`, `SutraRepositories`), eliminate N+1 DB reads, inject protocol seams | Pre-v0.2 |
-| **M9** | Search UX Polish, Tags & Smart Collections | Highlighted snippets, overlay preview pane, ergonomic shortcuts, tag UI/CLI, Smart Collections, optional AFM query intent | `v0.2` |
-| **M10** | Safe Organizer Apply, Exclusions & Richer Formats | Hierarchy-aware Organizer with journaled Apply/Undo, per-root exclusion globs, iWork/EML/archive-TOC extraction, stepped Onboarding | `v0.3` |
-| **M11** | Duplicate UX, Scale & At-Rest Security | LSH/BK-tree image clustering, Smart Keep rules, metadata diff & Undo toast, optional DB encryption & shell completions | `v0.4` |
-| **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` |
-| **M13** | Clean Code Governance, Profiling & E2E Test Hardening | Swift 6 concurrency/memory benchmarks, CI complexity/file-size guardrails, full GUI/Overlay/XPC integration & VoiceOver test suites | `v0.5+` / Continuous |
+| Milestone | Theme | Primary Focus | Target Release | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **M8** | Clean Code & Modularity Foundation | Split monoliths (`SutraCommandRunner`, `SutraAppStore`, `SutraRepositories`), eliminate N+1 DB reads, inject protocol seams | Pre-v0.2 | Completed |
+| **M9** | Search UX Polish, Tags & Smart Collections | Highlighted snippets, overlay preview pane, ergonomic shortcuts, tag UI/CLI, Smart Collections, optional AFM query intent | `v0.2` | Planned |
+| **M10** | Safe Organizer Apply, Exclusions & Richer Formats | Hierarchy-aware Organizer with journaled Apply/Undo, per-root exclusion globs, iWork/EML/archive-TOC extraction, stepped Onboarding | `v0.3` | Planned |
+| **M11** | Duplicate UX, Scale & At-Rest Security | LSH/BK-tree image clustering, Smart Keep rules, metadata diff & Undo toast, optional DB encryption & shell completions | `v0.4` | Planned |
+| **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` | Planned |
+| **M13** | Clean Code Governance, Profiling & E2E Test Hardening | Swift 6 concurrency/memory benchmarks, CI complexity/file-size guardrails, full GUI/Overlay/XPC integration & VoiceOver test suites | `v0.5+` / Continuous | Planned |
 
 ---
 
 ## M8 --- Clean Code & Modularity Foundation (Refactoring Milestone)
+
+**Status:** Completed (`ADR-032`). Decomposed `SutraRepositories.swift` into per-aggregate files with chunked `SQLiteBatchQuery` lookups (`IndexedFileRepository`, `FileContentRepository`, `FileHashRepository`, `FileInsightRepository`), split `SutraCommandRunner.swift` into `CLICommandContext.swift` and seven domain command files under `Sources/sutra/Commands/`, and decomposed `SutraAppStore.swift` into four `@Observable` coordinators (`LocationsCoordinator`, `SearchCoordinator`, `DuplicatesOrganizerCoordinator`, `SecurityPreferencesCoordinator`) behind `FolderPickerServicing`, `WorkspaceFileActionServicing`, and `BackgroundHelperControlling` protocol seams.
 
 ### Why M8 Comes First
 The v0.1 codebase (`~18,970` lines of Swift) has three high-growth files that concentrate unrelated responsibilities, making upcoming UI, CLI, and persistence features harder to test and modify cleanly:
