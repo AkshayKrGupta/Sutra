@@ -16,7 +16,7 @@ public struct SQLiteMigration: Sendable {
 
 /// Manages ordered, transactional SQLite schema migrations (`PID/TECHNICAL_DESIGN.md` section 7).
 public enum SchemaMigrations {
-    public static let latestVersion = 6
+    public static let latestVersion = 7
 
     public static let all: [SQLiteMigration] = [
         SQLiteMigration(
@@ -277,6 +277,22 @@ public enum SchemaMigrations {
             sql: """
                 ALTER TABLE scan_roots
                     ADD COLUMN exclusion_patterns_json TEXT NOT NULL DEFAULT '[]';
+                """
+        ),
+        SQLiteMigration(
+            version: 7,
+            name: "m11_scale_query_indexes",
+            sql: """
+                CREATE INDEX IF NOT EXISTS idx_files_status_path
+                    ON files(status, path ASC);
+                CREATE INDEX IF NOT EXISTS idx_files_root_status_path
+                    ON files(root_id, status, path ASC);
+                CREATE INDEX IF NOT EXISTS idx_files_status_sort_modified
+                    ON files(status, COALESCE(modified_at, indexed_at) DESC, path ASC);
+                CREATE INDEX IF NOT EXISTS idx_files_status_sort_size
+                    ON files(status, size_bytes DESC, path ASC);
+                CREATE INDEX IF NOT EXISTS idx_files_status_sort_name
+                    ON files(status, LOWER(filename) ASC, path ASC);
                 """
         ),
     ]

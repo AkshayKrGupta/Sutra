@@ -172,32 +172,62 @@ public enum FileContentRepository {
         try stmt.bind(fileID.uuidString, at: 1)
         var pages: [FilePageRecord] = []
         while try stmt.step() {
-            guard
-                let idText = stmt.columnText(0),
-                let id = UUID(uuidString: idText),
-                let fileIDText = stmt.columnText(1),
-                let parsedFileID = UUID(uuidString: fileIDText),
-                let pageNumber = stmt.columnInt(2),
-                let sourceKindRaw = stmt.columnText(4),
-                let sourceKind = ExtractedSourceKind(rawValue: sourceKindRaw),
-                let text = stmt.columnText(5)
-            else {
-                continue
+            if let record = decodePage(from: stmt) {
+                pages.append(record)
             }
-            pages.append(
-                FilePageRecord(
-                    id: id,
-                    fileID: parsedFileID,
-                    pageNumber: pageNumber,
-                    label: stmt.columnText(3),
-                    sourceKind: sourceKind,
-                    text: text,
-                    recognitionLevel: stmt.columnText(6),
-                    detectedLanguage: stmt.columnText(7)
-                )
-            )
         }
         return pages
+    }
+
+    /// Batch-fetches `file_pages` rows across many file IDs in chunked queries (`M11` search optimization).
+    public static func findPagesByFileIDs(
+        _ fileIDs: [UUID],
+        on conn: SQLiteConnection
+    ) throws -> [UUID: [FilePageRecord]] {
+        var result: [UUID: [FilePageRecord]] = [:]
+        try SQLiteBatchQuery.forEachUniqueUUIDChunk(fileIDs) { chunk, placeholders in
+            let stmt = try conn.prepare(
+                """
+                SELECT id, file_id, page_number, label, source_kind, text,
+                       recognition_level, detected_language
+                FROM file_pages
+                WHERE file_id IN (\(placeholders))
+                ORDER BY file_id ASC, page_number ASC;
+                """
+            )
+            try SQLiteBatchQuery.bindUUIDs(chunk, to: stmt)
+            while try stmt.step() {
+                if let record = decodePage(from: stmt) {
+                    result[record.fileID, default: []].append(record)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func decodePage(from stmt: SQLiteStatement) -> FilePageRecord? {
+        guard
+            let idText = stmt.columnText(0),
+            let id = UUID(uuidString: idText),
+            let fileIDText = stmt.columnText(1),
+            let parsedFileID = UUID(uuidString: fileIDText),
+            let pageNumber = stmt.columnInt(2),
+            let sourceKindRaw = stmt.columnText(4),
+            let sourceKind = ExtractedSourceKind(rawValue: sourceKindRaw),
+            let text = stmt.columnText(5)
+        else {
+            return nil
+        }
+        return FilePageRecord(
+            id: id,
+            fileID: parsedFileID,
+            pageNumber: pageNumber,
+            label: stmt.columnText(3),
+            sourceKind: sourceKind,
+            text: text,
+            recognitionLevel: stmt.columnText(6),
+            detectedLanguage: stmt.columnText(7)
+        )
     }
 
     public static func count(

@@ -53,14 +53,37 @@ public enum DuplicateMatchKind: String, Sendable, Codable, Equatable, CaseIterab
 public struct DuplicateFileItem: Sendable, Codable, Equatable, Identifiable {
     public let file: IndexedFile
     public let isSuggestedKeep: Bool
+    public let pixelWidth: Int?
+    public let pixelHeight: Int?
 
     public var id: UUID {
         file.id
     }
 
-    public init(file: IndexedFile, isSuggestedKeep: Bool = false) {
+    public var pixelCount: Int? {
+        guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
+            return nil
+        }
+        return pixelWidth * pixelHeight
+    }
+
+    public var formattedResolution: String? {
+        guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
+            return nil
+        }
+        return "\(pixelWidth) × \(pixelHeight)"
+    }
+
+    public init(
+        file: IndexedFile,
+        isSuggestedKeep: Bool = false,
+        pixelWidth: Int? = nil,
+        pixelHeight: Int? = nil
+    ) {
         self.file = file
         self.isSuggestedKeep = isSuggestedKeep
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
     }
 }
 

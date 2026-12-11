@@ -22,6 +22,8 @@ public final class SQLiteWriterLease {
                 at: directory,
                 withIntermediateDirectories: true
             )
+            let dirPath = directory.path(percentEncoded: false)
+            _ = chmod(dirPath, S_IRWXU)
         } catch {
             throw SutraError(
                 code: .databaseFailure,
@@ -87,6 +89,12 @@ public final class SQLiteStatement {
         guard let handle else { return }
         let rc = sqlite3_bind_null(handle, index)
         try checkBindResult(rc)
+    }
+
+    public func reset() {
+        guard let handle else { return }
+        sqlite3_reset(handle)
+        sqlite3_clear_bindings(handle)
     }
 
     public func bind(_ value: String?, at index: Int32) throws {
@@ -331,6 +339,31 @@ public final class SQLiteConnection {
         return stmt.columnText(0)?.lowercased() == "ok"
     }
 
+    /// Ensures database, WAL, SHM, and lock files restrict access strictly to the owner (`0600`).
+    public static func enforceOwnerOnlyFilePermissions(forDatabaseURL url: URL) {
+        let paths = [
+            url.path(percentEncoded: false),
+            url.path(percentEncoded: false) + "-wal",
+            url.path(percentEncoded: false) + "-shm",
+            url.appendingPathExtension("writer.lock").path(percentEncoded: false),
+        ]
+        for path in paths where FileManager.default.fileExists(atPath: path) {
+            _ = chmod(path, S_IRUSR | S_IWUSR)
+        }
+    }
+
+    /// Returns `true` when the database file exists and has no group/other POSIX permissions (`0600` or stricter).
+    public static func hasOwnerOnlyPermissions(forDatabaseURL url: URL) -> Bool {
+        let path = url.path(percentEncoded: false)
+        guard
+            let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+            let mode = attrs[.posixPermissions] as? Int
+        else {
+            return false
+        }
+        return (mode & 0o077) == 0
+    }
+
     private func applyPragmas() throws {
         switch mode {
         case .readOnly:
@@ -400,6 +433,9 @@ public actor SutraDatabase {
                 migrations: migrations,
                 logger: logger
             )
+        }
+        if mode == .readWrite {
+            SQLiteConnection.enforceOwnerOnlyFilePermissions(forDatabaseURL: databaseURL)
         }
     }
 

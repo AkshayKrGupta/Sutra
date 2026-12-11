@@ -401,36 +401,53 @@ public enum SearchIndexRepository {
         let nextIndex = try bindAll(bindings, to: stmt)
         try stmt.bind(max(1, min(query.limit, 500)), at: nextIndex)
 
-        var hits: [SearchResult] = []
+        var rawRows: [RawSearchRow] = []
         while try stmt.step() {
             guard let summary = IndexedFileRepository.decodeSummary(from: stmt) else { continue }
-            let rawScore = stmt.columnDouble(22) ?? 0.0
-            let fnameSnippet = stmt.columnText(23)
-            let bodySnippet = stmt.columnText(24)
-            let ocrSnippet = stmt.columnText(25)
-            let tagsSnippet = stmt.columnText(26)
+            rawRows.append(
+                RawSearchRow(
+                    summary: summary,
+                    rawScore: stmt.columnDouble(22) ?? 0.0,
+                    fnameSnippet: stmt.columnText(23),
+                    bodySnippet: stmt.columnText(24),
+                    ocrSnippet: stmt.columnText(25),
+                    tagsSnippet: stmt.columnText(26)
+                )
+            )
+        }
 
-            let matchInfo = try resolveMatchContext(
-                file: summary.file,
+        let pageLookupIDs = rawRows.compactMap { row in
+            needsPageMatchLookup(row: row, query: query) ? row.summary.file.id : nil
+        }
+        let pagesByFileID =
+            pageLookupIDs.isEmpty
+            ? [:]
+            : try FileContentRepository.findPagesByFileIDs(pageLookupIDs, on: conn)
+
+        var hits: [SearchResult] = []
+        hits.reserveCapacity(rawRows.count)
+        for row in rawRows {
+            let matchInfo = resolveMatchContext(
+                file: row.summary.file,
                 query: query,
-                filenameSnippet: fnameSnippet,
-                extractedSnippet: bodySnippet,
-                ocrSnippet: ocrSnippet,
-                tagsSnippet: tagsSnippet,
-                on: conn
+                filenameSnippet: row.fnameSnippet,
+                extractedSnippet: row.bodySnippet,
+                ocrSnippet: row.ocrSnippet,
+                tagsSnippet: row.tagsSnippet,
+                pagesByFileID: pagesByFileID
             )
 
             let adjustedScore = computeAdjustedScore(
-                baseScore: rawScore,
-                file: summary.file,
+                baseScore: row.rawScore,
+                file: row.summary.file,
                 query: query,
                 matchSource: matchInfo.source
             )
 
             hits.append(
                 SearchResult(
-                    file: summary.file,
-                    metadata: summary.metadata,
+                    file: row.summary.file,
+                    metadata: row.summary.metadata,
                     score: adjustedScore,
                     snippet: matchInfo.snippet,
                     matchSource: matchInfo.source,
@@ -496,11 +513,30 @@ public enum SearchIndexRepository {
             .replacingOccurrences(of: "_", with: "\\_")
     }
 
+    private struct RawSearchRow {
+        let summary: IndexedFileSummary
+        let rawScore: Double
+        let fnameSnippet: String?
+        let bodySnippet: String?
+        let ocrSnippet: String?
+        let tagsSnippet: String?
+    }
+
     private struct MatchContext {
         let source: SearchMatchSource
         let snippet: String?
         let pageNumber: Int?
         let pageLabel: String?
+    }
+
+    private static func needsPageMatchLookup(row: RawSearchRow, query: SearchQuery) -> Bool {
+        guard query.hasTextQuery else { return false }
+        let hasOCR = row.ocrSnippet?.contains("[") == true
+        let hasBody = row.bodySnippet?.contains("[") == true
+        if query.sourceScope == .ocr || hasOCR || hasBody {
+            return true
+        }
+        return false
     }
 
     private static func resolveMatchContext(
@@ -510,8 +546,8 @@ public enum SearchIndexRepository {
         extractedSnippet: String?,
         ocrSnippet: String?,
         tagsSnippet: String?,
-        on conn: SQLiteConnection
-    ) throws -> MatchContext {
+        pagesByFileID: [UUID: [FilePageRecord]]
+    ) -> MatchContext {
         guard query.hasTextQuery else {
             let fallbackSource: SearchMatchSource =
                 if query.tagFilter != nil {
@@ -537,13 +573,13 @@ public enum SearchIndexRepository {
         let hasOCRSnippet = ocrSnippet?.contains("[") == true
         let hasBodySnippet = extractedSnippet?.contains("[") == true
         let hasTagsSnippet = tagsSnippet?.contains("[") == true
+        let cachedPages = pagesByFileID[file.id] ?? []
 
         if query.sourceScope == .ocr || (hasOCRSnippet && !hasBodySnippet && !filenameMatches) {
-            let pageInfo = try findMatchingPage(
-                fileID: file.id,
+            let pageInfo = findMatchingPage(
+                in: cachedPages,
                 terms: lowerTerms,
-                ocrOnly: true,
-                on: conn
+                ocrOnly: true
             )
             return MatchContext(
                 source: .ocrText,
@@ -564,11 +600,10 @@ public enum SearchIndexRepository {
         }
 
         if hasBodySnippet {
-            let pageInfo = try findMatchingPage(
-                fileID: file.id,
+            let pageInfo = findMatchingPage(
+                in: cachedPages,
                 terms: lowerTerms,
-                ocrOnly: false,
-                on: conn
+                ocrOnly: false
             )
             return MatchContext(
                 source: .extractedText,
@@ -579,11 +614,10 @@ public enum SearchIndexRepository {
         }
 
         if hasOCRSnippet {
-            let pageInfo = try findMatchingPage(
-                fileID: file.id,
+            let pageInfo = findMatchingPage(
+                in: cachedPages,
                 terms: lowerTerms,
-                ocrOnly: true,
-                on: conn
+                ocrOnly: true
             )
             return MatchContext(
                 source: .ocrText,
@@ -629,12 +663,10 @@ public enum SearchIndexRepository {
     }
 
     private static func findMatchingPage(
-        fileID: UUID,
+        in pages: [FilePageRecord],
         terms: [String],
-        ocrOnly: Bool,
-        on conn: SQLiteConnection
-    ) throws -> (pageNumber: Int, label: String?, preview: String)? {
-        let pages = try FileContentRepository.listPages(fileID: fileID, on: conn)
+        ocrOnly: Bool
+    ) -> (pageNumber: Int, label: String?, preview: String)? {
         let filtered = pages.filter { page in
             let isOCR = page.sourceKind == .ocrImage || page.sourceKind == .ocrPDFPage
             return ocrOnly ? isOCR : !isOCR

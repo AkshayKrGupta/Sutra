@@ -725,4 +725,108 @@ struct SutraPersistenceTests {
         #expect(fetched?.id == custom.id)
         #expect(fetched?.rawQuery == "type:pdf tag:tax")
     }
+
+    @Test("Scale 100,000-file corpus queries stay sub-second and enforce 0600 DB permissions")
+    func scale100kCorpusQueryAndPermissionsBenchmark() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        #expect(SQLiteConnection.hasOwnerOnlyPermissions(forDatabaseURL: dbURL))
+
+        let root = ScanRoot(path: "/tmp/scale100k", displayName: "scale100k")
+        let targetFileID = UUID()
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+
+            let insertFile = try conn.prepare(
+                """
+                INSERT INTO files (
+                    id, root_id, path, filename, file_extension, uti, size_bytes,
+                    revision_token, status, indexed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?);
+                """
+            )
+            let now = Date().timeIntervalSince1970
+            for index in 0..<100_000 {
+                let idString = (index == 42_000) ? targetFileID.uuidString : UUID().uuidString
+                let filename = (index == 42_000) ? "quarterly-audit-report.pdf" : "doc-\(index).txt"
+                let ext = (index == 42_000) ? "pdf" : "txt"
+                let uti = (index == 42_000) ? "com.adobe.pdf" : "public.plain-text"
+                try insertFile.bind(idString, at: 1)
+                try insertFile.bind(root.id.uuidString, at: 2)
+                try insertFile.bind("/tmp/scale100k/b\(index / 1000)/\(filename)", at: 3)
+                try insertFile.bind(filename, at: 4)
+                try insertFile.bind(ext, at: 5)
+                try insertFile.bind(uti, at: 6)
+                try insertFile.bind(Int64(1024 + (index % 8192)), at: 7)
+                try insertFile.bind("rev-\(index)", at: 8)
+                try insertFile.bind(now + Double(index % 100), at: 9)
+                try insertFile.bind(now, at: 10)
+                try insertFile.step()
+                insertFile.reset()
+            }
+
+            // Populate targeted FTS + page provenance row for batched page resolution verification.
+            let pageText = "Detailed governance compliance matrix for 2026 release"
+            try FileContentRepository.upsert(
+                FileContentRecord(
+                    fileID: targetFileID,
+                    extractorID: "pdfkit",
+                    extractorVersion: "1.0",
+                    status: .extracted,
+                    fullText: pageText,
+                    pageCount: 1,
+                    characterCount: pageText.count,
+                    fileRevisionToken: "rev-42000"
+                ),
+                pages: [
+                    FilePageRecord(
+                        fileID: targetFileID,
+                        pageNumber: 3,
+                        label: "Page 3",
+                        sourceKind: .pdfText,
+                        text: pageText
+                    )
+                ],
+                on: conn
+            )
+            try SearchIndexRepository.syncFile(fileID: targetFileID, on: conn)
+        }
+
+        let summaryStart = ContinuousClock.now
+        let slice = try await db.read { conn in
+            try IndexedFileRepository.listSummaries(
+                rootID: nil,
+                status: .active,
+                limit: 200,
+                offset: 50_000,
+                on: conn
+            )
+        }
+        let summaryElapsed = ContinuousClock.now - summaryStart
+        let summarySec =
+            Double(summaryElapsed.components.seconds)
+            + Double(summaryElapsed.components.attoseconds) / 1_000_000_000_000_000_000.0
+        #expect(slice.count == 200)
+        #expect(summarySec < 0.5)
+
+        let searchStart = ContinuousClock.now
+        let searchResp = try await db.read { conn in
+            try SearchIndexRepository.search(
+                query: SearchQuery(rawQuery: "compliance", terms: ["compliance"]),
+                ftsMatchExpression: "\"compliance\"*",
+                typePredicate: nil,
+                on: conn
+            )
+        }
+        let searchElapsed = ContinuousClock.now - searchStart
+        let searchSec =
+            Double(searchElapsed.components.seconds)
+            + Double(searchElapsed.components.attoseconds) / 1_000_000_000_000_000_000.0
+        #expect(searchResp.results.first?.file.id == targetFileID)
+        #expect(searchResp.results.first?.matchedPageNumber == 3)
+        #expect(searchSec < 0.5)
+    }
 }

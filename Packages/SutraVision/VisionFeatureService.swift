@@ -68,21 +68,33 @@ public struct VisionFeatureService: Sendable {
         return (lhs ^ rhs).nonzeroBitCount
     }
 
-    /// Computes visual feature distance between two archived `VNFeaturePrintObservation` payloads.
-    public static func featureDistance(between lhsData: Data, and rhsData: Data) -> Float? {
-        guard
-            let lhs = try? NSKeyedUnarchiver.unarchivedObject(
-                ofClass: VNFeaturePrintObservation.self,
-                from: lhsData
-            ),
-            let rhs = try? NSKeyedUnarchiver.unarchivedObject(
-                ofClass: VNFeaturePrintObservation.self,
-                from: rhsData
-            )
+    /// Reads native pixel dimensions from image headers without decoding the full bitmap (`M11`).
+    public static func imageDimensions(at url: URL) -> (width: Int, height: Int)? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int,
+            width > 0, height > 0
         else {
             return nil
         }
+        return (width, height)
+    }
 
+    /// Unarchives a cached `VNFeaturePrintObservation` payload once for reuse across candidate checks.
+    public static func unarchiveFeaturePrint(_ data: Data) -> VNFeaturePrintObservation? {
+        try? NSKeyedUnarchiver.unarchivedObject(
+            ofClass: VNFeaturePrintObservation.self,
+            from: data
+        )
+    }
+
+    /// Computes visual feature distance between two already-unarchived `VNFeaturePrintObservation` objects.
+    public static func featureDistance(
+        between lhs: VNFeaturePrintObservation,
+        and rhs: VNFeaturePrintObservation
+    ) -> Float? {
         var distance: Float = 0
         do {
             try lhs.computeDistance(&distance, to: rhs)
@@ -90,6 +102,17 @@ public struct VisionFeatureService: Sendable {
         } catch {
             return nil
         }
+    }
+
+    /// Computes visual feature distance between two archived `VNFeaturePrintObservation` payloads.
+    public static func featureDistance(between lhsData: Data, and rhsData: Data) -> Float? {
+        guard
+            let lhs = unarchiveFeaturePrint(lhsData),
+            let rhs = unarchiveFeaturePrint(rhsData)
+        else {
+            return nil
+        }
+        return featureDistance(between: lhs, and: rhs)
     }
 
     /// Computes a deterministic 64-bit perceptual difference hash (`9x8` grayscale gradient comparison).

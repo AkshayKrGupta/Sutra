@@ -24,12 +24,7 @@ public struct DuplicateDetectionService: Sendable {
         in database: SutraDatabase
     ) async throws -> DuplicateAnalysisReport {
         let activeFiles = try await database.read { conn in
-            try IndexedFileRepository.listSummaries(
-                rootID: rootID,
-                status: .active,
-                limit: 100_000,
-                on: conn
-            ).map(\.file)
+            try loadAllActiveFiles(rootID: rootID, on: conn)
         }
 
         guard !activeFiles.isEmpty else {
@@ -61,11 +56,17 @@ public struct DuplicateDetectionService: Sendable {
 
         var updatedRecords: [FileHashRecord] = []
         var recordsByID = cachedHashes
+        var dimensionsByID: [UUID: (width: Int, height: Int)] = [:]
 
         for file in activeFiles {
-            let needsHash = exactCandidateIDs.contains(file.id) || imageIDs.contains(file.id)
-            guard needsHash else { continue }
             let isImage = imageIDs.contains(file.id)
+            let needsHash = exactCandidateIDs.contains(file.id) || isImage
+            guard needsHash else { continue }
+
+            let fileURL = URL(fileURLWithPath: file.path)
+            if isImage, let dims = VisionFeatureService.imageDimensions(at: fileURL) {
+                dimensionsByID[file.id] = dims
+            }
 
             let existing = recordsByID[file.id]
             let hasValidHash = existing != nil
@@ -75,7 +76,6 @@ public struct DuplicateDetectionService: Sendable {
                 continue
             }
 
-            let fileURL = URL(fileURLWithPath: file.path)
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
 
             do {
@@ -120,12 +120,14 @@ public struct DuplicateDetectionService: Sendable {
 
         let exactGroups = buildExactDuplicateGroups(
             candidates: activeFiles.filter { exactCandidateIDs.contains($0.id) },
-            recordsByID: recordsByID
+            recordsByID: recordsByID,
+            dimensionsByID: dimensionsByID
         )
 
         let (nearGroups, similarGroups) = buildImageSimilarityGroups(
             imageFiles: imageFiles,
-            recordsByID: recordsByID
+            recordsByID: recordsByID,
+            dimensionsByID: dimensionsByID
         )
 
         return DuplicateAnalysisReport(
@@ -139,9 +141,34 @@ public struct DuplicateDetectionService: Sendable {
 
     // MARK: - Clustering & Helpers
 
+    private func loadAllActiveFiles(
+        rootID: UUID?,
+        on conn: SQLiteConnection
+    ) throws -> [IndexedFile] {
+        let pageSize = 10_000
+        var offset = 0
+        var all: [IndexedFile] = []
+        while true {
+            let batch = try IndexedFileRepository.listSummaries(
+                rootID: rootID,
+                status: .active,
+                limit: pageSize,
+                offset: offset,
+                on: conn
+            ).map(\.file)
+            all.append(contentsOf: batch)
+            if batch.count < pageSize {
+                break
+            }
+            offset += pageSize
+        }
+        return all
+    }
+
     private func buildExactDuplicateGroups(
         candidates: [IndexedFile],
-        recordsByID: [UUID: FileHashRecord]
+        recordsByID: [UUID: FileHashRecord],
+        dimensionsByID: [UUID: (width: Int, height: Int)]
     ) -> [DuplicateGroup] {
         struct ExactKey: Hashable {
             let sizeBytes: Int64
@@ -159,7 +186,13 @@ public struct DuplicateDetectionService: Sendable {
             guard members.count >= 2 else { return nil }
             let sorted = sortDeterministicKeepFirst(members)
             let items = sorted.enumerated().map { index, file in
-                DuplicateFileItem(file: file, isSuggestedKeep: index == 0)
+                let dims = dimensionsByID[file.id]
+                return DuplicateFileItem(
+                    file: file,
+                    isSuggestedKeep: index == 0,
+                    pixelWidth: dims?.width,
+                    pixelHeight: dims?.height
+                )
             }
             let totalBytes = Int64(members.count) * key.sizeBytes
             let savings = Int64(max(0, members.count - 1)) * key.sizeBytes
@@ -175,9 +208,10 @@ public struct DuplicateDetectionService: Sendable {
         .sorted { $0.potentialSavingsBytes > $1.potentialSavingsBytes }
     }
 
-    private func buildImageSimilarityGroups(
+    public func buildImageSimilarityGroups(
         imageFiles: [IndexedFile],
-        recordsByID: [UUID: FileHashRecord]
+        recordsByID: [UUID: FileHashRecord],
+        dimensionsByID: [UUID: (width: Int, height: Int)] = [:]
     ) -> ([DuplicateGroup], [DuplicateGroup]) {
         // Deduplicate byte-identical copies from image clustering so exact duplicates remain cleanly separated.
         var representatives: [IndexedFile] = []
@@ -190,117 +224,12 @@ public struct DuplicateDetectionService: Sendable {
             representatives.append(file)
         }
 
-        let count = representatives.count
-        guard count >= 2 else { return ([], []) }
-
-        var nearUF = DisjointSet(count: count)
-        var nearScores: [UUID: [Double]] = [:]
-        var similarEdges: [(Int, Int, Double)] = []
-
-        for i in 0..<count {
-            guard let sigA = recordsByID[representatives[i].id], let dHashA = sigA.dHashHex else {
-                continue
-            }
-            for j in (i + 1)..<count {
-                guard let sigB = recordsByID[representatives[j].id], let dHashB = sigB.dHashHex
-                else {
-                    continue
-                }
-                guard
-                    let hamming = VisionFeatureService.hammingDistance(
-                        between: dHashA, and: dHashB),
-                    hamming <= 20
-                else {
-                    continue
-                }
-
-                let visualDistance: Float? =
-                    if let dataA = sigA.featurePrintData, let dataB = sigB.featurePrintData {
-                        VisionFeatureService.featureDistance(between: dataA, and: dataB)
-                    } else {
-                        nil
-                    }
-
-                let isNear =
-                    if let visualDistance {
-                        visualDistance <= 0.16
-                    } else {
-                        hamming <= 4
-                    }
-                let isSimilar =
-                    if let visualDistance {
-                        visualDistance <= 0.45
-                    } else {
-                        hamming <= 12
-                    }
-
-                if isNear {
-                    nearUF.union(i, j)
-                    let score =
-                        visualDistance.map { max(0.85, min(0.99, 1.0 - Double($0))) }
-                        ?? max(0.85, 1.0 - (Double(hamming) / 64.0))
-                    nearScores[representatives[i].id, default: []].append(score)
-                    nearScores[representatives[j].id, default: []].append(score)
-                } else if isSimilar {
-                    let score =
-                        visualDistance.map { max(0.50, min(0.84, 1.0 - Double($0))) }
-                        ?? max(0.50, 1.0 - (Double(hamming) / 64.0))
-                    similarEdges.append((i, j, score))
-                }
-            }
-        }
-
-        let nearGroups = nearUF.clusters()
-            .filter { $0.count >= 2 }
-            .map { indices in
-                let members = sortDeterministicKeepFirst(indices.map { representatives[$0] })
-                let items = members.enumerated().map { idx, file in
-                    DuplicateFileItem(file: file, isSuggestedKeep: idx == 0)
-                }
-                let avgScore =
-                    members.flatMap { nearScores[$0.id] ?? [] }.reduce(0, +)
-                    / Double(max(1, members.flatMap { nearScores[$0.id] ?? [] }.count))
-                let total = members.reduce(Int64(0)) { $0 + $1.sizeBytes }
-                let largest = members.map(\.sizeBytes).max() ?? 0
-                return DuplicateGroup(
-                    kind: .nearDuplicate,
-                    similarityScore: avgScore > 0 ? avgScore : 0.9,
-                    totalBytes: total,
-                    potentialSavingsBytes: max(0, total - largest),
-                    items: items
-                )
-            }
-            .sorted { $0.totalBytes > $1.totalBytes }
-
-        // Keep visually similar groups strictly separate and NEVER preselect any item for deletion.
-        var simUF = DisjointSet(count: count)
-        var simScores: [UUID: [Double]] = [:]
-        for (i, j, score) in similarEdges where nearUF.find(i) != nearUF.find(j) {
-            simUF.union(i, j)
-            simScores[representatives[i].id, default: []].append(score)
-            simScores[representatives[j].id, default: []].append(score)
-        }
-
-        let similarGroups = simUF.clusters()
-            .filter { $0.count >= 2 }
-            .map { indices in
-                let members = sortDeterministicKeepFirst(indices.map { representatives[$0] })
-                let items = members.map { DuplicateFileItem(file: $0, isSuggestedKeep: false) }
-                let scores = members.flatMap { simScores[$0.id] ?? [] }
-                let avgScore =
-                    scores.isEmpty ? 0.7 : (scores.reduce(0, +) / Double(scores.count))
-                let total = members.reduce(Int64(0)) { $0 + $1.sizeBytes }
-                return DuplicateGroup(
-                    kind: .visuallySimilar,
-                    similarityScore: avgScore,
-                    totalBytes: total,
-                    potentialSavingsBytes: 0,
-                    items: items
-                )
-            }
-            .sorted { $0.totalBytes > $1.totalBytes }
-
-        return (nearGroups, similarGroups)
+        return ImageSimilarityClusterer.cluster(
+            representatives: representatives,
+            recordsByID: recordsByID,
+            dimensionsByID: dimensionsByID,
+            sortKeepFirst: sortDeterministicKeepFirst
+        )
     }
 
     private func sortDeterministicKeepFirst(_ files: [IndexedFile]) -> [IndexedFile] {
@@ -319,44 +248,5 @@ public struct DuplicateDetectionService: Sendable {
 
     static func isImageFile(_ file: IndexedFile) -> Bool {
         SutraFileTypeClassifier.isImageFile(fileExtension: file.fileExtension, uti: file.uti)
-    }
-}
-
-private struct DisjointSet {
-    private var parent: [Int]
-
-    init(count: Int) {
-        self.parent = Array(0..<count)
-    }
-
-    mutating func find(_ index: Int) -> Int {
-        var root = index
-        while parent[root] != root {
-            root = parent[root]
-        }
-        var current = index
-        while parent[current] != root {
-            let next = parent[current]
-            parent[current] = root
-            current = next
-        }
-        return root
-    }
-
-    mutating func union(_ lhs: Int, _ rhs: Int) {
-        let rootA = find(lhs)
-        let rootB = find(rhs)
-        if rootA != rootB {
-            parent[rootB] = rootA
-        }
-    }
-
-    mutating func clusters() -> [[Int]] {
-        var groups: [Int: [Int]] = [:]
-        for index in parent.indices {
-            let root = find(index)
-            groups[root, default: []].append(index)
-        }
-        return Array(groups.values)
     }
 }
