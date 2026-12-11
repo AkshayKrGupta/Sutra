@@ -69,6 +69,9 @@ final class SutraAppStore: AppCoordinatorHost {
     var failedJobCount: Int { locations.failedJobCount }
     var skippedJobCount: Int { locations.skippedJobCount }
     var isScanning: Bool { locations.isScanning }
+    var indexingProgress: IndexingProgressState {
+        locations.progressState(isPaused: security.preferences.isIndexingPaused)
+    }
     var helperStatus: HelperStatusDetail { locations.helperStatus }
     var isUpdatingHelper: Bool { locations.isUpdatingHelper }
 
@@ -359,32 +362,25 @@ final class SutraAppStore: AppCoordinatorHost {
         guard !isScanning, !isPerformingFileOperation else { return }
         errorMessage = nil
         statusMessage = nil
-
         if helperStatus.state == .running || helperStatus.state == .enabled
             || helperStatus.state == .approved
         {
             _ = try? await helperController.setEnabled(false)
             await refreshHelperStatus()
         }
-
         do {
-            let message = try AppDatabaseSupport.resetLocalIndexData(
+            statusMessage = try AppDatabaseSupport.resetLocalIndexData(
                 storagePaths: storagePaths,
                 includePreferences: includePreferences
             )
             clearLoadedState()
             search.resetFiltersAndSearch()
             maintenance.clearAll()
-            if includePreferences {
-                security.resetToDefaults()
-            }
-            statusMessage = message
+            if includePreferences { security.resetToDefaults() }
         } catch {
             recordError(
-                error,
-                fallbackCode: .configurationFailure,
-                fallbackMessage: "Failed to reset local Sutra index data."
-            )
+                error, fallbackCode: .configurationFailure,
+                fallbackMessage: "Failed to reset local Sutra index data.")
         }
     }
 

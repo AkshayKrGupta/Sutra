@@ -7,6 +7,31 @@ struct ActivityView: View {
     var body: some View {
         List {
             Section("Preparing Files for Search") {
+                let progress = store.indexingProgress
+                if progress.isVisible || progress.isPaused {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            Text(progress.statusLine)
+                                .font(.callout.weight(.medium))
+                            Spacer()
+                            Button(progress.isPaused ? "Resume Indexing" : "Pause Indexing") {
+                                Task {
+                                    await store.setIndexingPaused(!progress.isPaused)
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+                        if progress.totalCount > 0 {
+                            ProgressView(value: progress.fractionCompleted)
+                                .tint(SutraTheme.copperAccent)
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 HStack(spacing: 12) {
                     SutraMetricCard(
                         title: "Completed",

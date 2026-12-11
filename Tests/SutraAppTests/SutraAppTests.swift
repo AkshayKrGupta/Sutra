@@ -730,4 +730,39 @@ struct SutraAppTests {
         #expect(!FileManager.default.fileExists(atPath: movedPath))
         #expect(FileManager.default.fileExists(atPath: move.sourcePath))
     }
+
+    @Test(
+        "Onboarding wizard defines 4 steps and IndexingProgressState formats active/paused progress"
+    )
+    @MainActor
+    func m10OnboardingStepsAndIndexingProgressTest() {
+        #expect(
+            OnboardingView.Step.allCases.map(\.title) == [
+                "Welcome & Privacy",
+                "Choose Folders",
+                "Quick Search Shortcut",
+                "Optional AI, Helper & Lock",
+            ]
+        )
+
+        let activeProgress = IndexingProgressState(
+            completedCount: 142,
+            totalCount: 380,
+            pendingCount: 238,
+            isScanning: true,
+            isPaused: false
+        )
+        #expect(activeProgress.isVisible)
+        #expect(activeProgress.statusLine == "Preparing 142 / 380 files…")
+        #expect(activeProgress.fractionCompleted > 0.37 && activeProgress.fractionCompleted < 0.38)
+
+        let pausedProgress = IndexingProgressState(
+            completedCount: 10,
+            totalCount: 15,
+            pendingCount: 5,
+            isScanning: false,
+            isPaused: true
+        )
+        #expect(pausedProgress.statusLine == "Indexing paused • 5 queued")
+    }
 }

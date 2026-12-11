@@ -40,6 +40,7 @@ public enum MainSidebarSection: String, CaseIterable, Identifiable, Sendable {
 /// Finder-inspired main management window shell.
 struct MainWindowView: View {
     @State private var selection: MainSidebarSection? = .overview
+    @State private var isProgressStripDismissed: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var store: SutraAppStore
     let hotKeyError: String?
@@ -191,6 +192,43 @@ struct MainWindowView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
+                    let progress = store.indexingProgress
+                    if !isProgressStripDismissed && (progress.isVisible || progress.isPaused) {
+                        Divider()
+                        HStack(spacing: 10) {
+                            if progress.totalCount > 0 && !progress.isPaused {
+                                ProgressView(value: progress.fractionCompleted)
+                                    .frame(width: 110)
+                                    .tint(SutraTheme.copperAccent)
+                            } else if progress.isScanning && !progress.isPaused {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "pause.circle")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(progress.statusLine)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(progress.isPaused ? "Resume" : "Pause") {
+                                Task { await store.setIndexingPaused(!progress.isPaused) }
+                            }
+                            .controlSize(.small)
+                            Button {
+                                isProgressStripDismissed = true
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption2)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Dismiss indexing progress")
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.bar)
+                    }
+
                     if let errorMessage = store.errorMessage {
                         HStack {
                             Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -218,6 +256,25 @@ struct MainWindowView: View {
             }
         }
         .preferredColorScheme(store.preferences.appearanceMode.swiftUIColorScheme)
+        .onChange(of: store.isScanning) { _, scanning in
+            if scanning { isProgressStripDismissed = false }
+        }
+        .onChange(of: store.queuedJobCount) { oldValue, newValue in
+            if newValue > 0 && oldValue == 0 { isProgressStripDismissed = false }
+        }
+        .task(
+            id: "\(store.isScanning)|\(store.queuedJobCount)|\(store.preferences.isIndexingPaused)"
+        ) {
+            guard
+                store.isScanning
+                    || (!store.preferences.isIndexingPaused && store.queuedJobCount > 0)
+            else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { break }
+                await store.refreshFromDatabase(fallbackMessage: "Unable to refresh progress.")
+            }
+        }
         .task {
             await store.bootstrap()
         }

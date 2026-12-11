@@ -7,6 +7,36 @@ import SutraIPC
 import SutraPersistence
 import SutraProcessing
 
+/// Snapshot describing active scan/extraction progress for Activity and MainWindow strips.
+struct IndexingProgressState: Equatable, Sendable {
+    let completedCount: Int
+    let totalCount: Int
+    let pendingCount: Int
+    let isScanning: Bool
+    let isPaused: Bool
+
+    var isVisible: Bool {
+        isScanning || pendingCount > 0
+    }
+
+    var fractionCompleted: Double {
+        guard totalCount > 0 else { return 0 }
+        return min(1, max(0, Double(completedCount) / Double(totalCount)))
+    }
+
+    var statusLine: String {
+        if isPaused {
+            return pendingCount > 0
+                ? "Indexing paused • \(pendingCount) queued"
+                : "Indexing paused"
+        }
+        if pendingCount > 0, totalCount > 0 {
+            return "Preparing \(completedCount) / \(totalCount) files…"
+        }
+        return isScanning ? "Scanning folders for changes…" : ""
+    }
+}
+
 /// Coordinates folder locations, manual/drop scans, background helper registration, and job retries.
 @MainActor
 @Observable
@@ -29,6 +59,17 @@ final class LocationsCoordinator {
         statusSummary: "Not enabled (foreground fallback active)"
     )
     var isUpdatingHelper: Bool = false
+
+    func progressState(isPaused: Bool) -> IndexingProgressState {
+        let total = completedJobCount + queuedJobCount
+        return IndexingProgressState(
+            completedCount: completedJobCount,
+            totalCount: total,
+            pendingCount: queuedJobCount,
+            isScanning: isScanning,
+            isPaused: isPaused
+        )
+    }
 
     let helperController: any BackgroundHelperControlling
     private let folderPicker: any FolderPickerServicing
