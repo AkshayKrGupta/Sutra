@@ -24,6 +24,7 @@ public enum SearchQueryParser {
         afterOverride: String? = nil,
         beforeOverride: String? = nil,
         scopeOverride: SearchSourceScope? = nil,
+        sortOrder: SearchSortOrder = .relevance,
         limit: Int = 50
     ) throws -> SearchQuery {
         let clampedLimit = max(1, min(limit, 500))
@@ -121,6 +122,7 @@ public enum SearchQueryParser {
             sizeFilter: sizeFilter,
             tagFilter: tagFilter,
             sourceScope: sourceScope,
+            sortOrder: sortOrder,
             limit: clampedLimit
         )
     }

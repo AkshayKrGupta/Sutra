@@ -208,6 +208,37 @@ public actor BackgroundHelperRuntime: IPCRequestHandling {
                     in: db
                 )
                 return .organizerProposal(proposal)
+
+            case .addTag(let fileID, let tag, let source):
+                let tags = try await SearchService().addTag(
+                    tag,
+                    toFileID: fileID,
+                    source: source,
+                    in: db
+                )
+                return .tags(tags)
+
+            case .removeTag(let fileID, let tag):
+                let tags = try await SearchService().removeTag(
+                    tag,
+                    fromFileID: fileID,
+                    in: db
+                )
+                return .tags(tags)
+
+            case .upsertSmartCollection(let collection):
+                let collections = try await SearchService().saveSmartCollection(
+                    collection,
+                    in: db
+                )
+                return .smartCollections(collections)
+
+            case .deleteSmartCollection(let id):
+                let collections = try await SearchService().deleteSmartCollection(
+                    id: id,
+                    in: db
+                )
+                return .smartCollections(collections)
             }
         } catch let error as SutraError {
             logger.error(error)

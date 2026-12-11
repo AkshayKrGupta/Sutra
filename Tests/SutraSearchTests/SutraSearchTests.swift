@@ -300,4 +300,134 @@ struct SutraSearchTests {
         #expect(response.results.first?.file.filename == "document-0777.txt")
         #expect(response.durationMilliseconds < 2000)
     }
+
+    @Test("SearchService supports sort orders, tag add/remove sync, and Smart Collections")
+    func sortOrdersTagsAndSmartCollections() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/ColTests", displayName: "ColTests")
+        let older = Date(timeIntervalSince1970: 1_700_000_000)
+        let newer = Date(timeIntervalSince1970: 1_750_000_000)
+
+        let alpha = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "1:1"),
+            path: "/tmp/ColTests/alpha.pdf",
+            filename: "alpha.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 100,
+            createdAt: nil,
+            modifiedAt: older
+        )
+        let zebra = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "2:1"),
+            path: "/tmp/ColTests/zebra.pdf",
+            filename: "zebra.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 5_000,
+            createdAt: nil,
+            modifiedAt: newer
+        )
+        let scanned = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "3:1"),
+            path: "/tmp/ColTests/receipt.png",
+            filename: "receipt.png",
+            fileExtension: "png",
+            uti: "public.png",
+            sizeBytes: 2_000,
+            createdAt: nil,
+            modifiedAt: newer
+        )
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            try IndexedFileRepository.upsert(alpha, metadata: nil, on: conn)
+            try IndexedFileRepository.upsert(zebra, metadata: nil, on: conn)
+            try IndexedFileRepository.upsert(scanned, metadata: nil, on: conn)
+            try FileContentRepository.upsert(
+                FileContentRecord(
+                    fileID: scanned.id,
+                    extractorID: "vision-ocr",
+                    extractorVersion: "1.0",
+                    status: .extracted,
+                    fullText: "Receipt total 42.00",
+                    pageCount: 1,
+                    characterCount: 19,
+                    fileRevisionToken: scanned.identity.revisionToken
+                ),
+                pages: [
+                    FilePageRecord(
+                        fileID: scanned.id,
+                        pageNumber: 1,
+                        label: "Page 1",
+                        sourceKind: .ocrImage,
+                        text: "Receipt total 42.00"
+                    )
+                ],
+                on: conn
+            )
+            try SearchIndexRepository.syncFile(fileID: alpha.id, on: conn)
+            try SearchIndexRepository.syncFile(fileID: zebra.id, on: conn)
+            try SearchIndexRepository.syncFile(fileID: scanned.id, on: conn)
+        }
+
+        let service = SearchService()
+
+        // Sort orders
+        let bySize = try await service.search(
+            rawQuery: "type:pdf",
+            sortOrder: .sizeDescending,
+            in: db
+        )
+        #expect(bySize.results.map(\.file.filename) == ["zebra.pdf", "alpha.pdf"])
+
+        let byName = try await service.search(
+            rawQuery: "type:pdf",
+            sortOrder: .nameAscending,
+            in: db
+        )
+        #expect(byName.results.map(\.file.filename) == ["alpha.pdf", "zebra.pdf"])
+
+        let byModified = try await service.search(
+            rawQuery: "type:pdf",
+            sortOrder: .modifiedDescending,
+            in: db
+        )
+        #expect(byModified.results.map(\.file.filename) == ["zebra.pdf", "alpha.pdf"])
+
+        // Tag add, full-text + tag: filter lookup, counts, and removal
+        let addedTags = try await service.addTag(
+            "Quarterly",
+            toFileID: alpha.id,
+            source: "manual",
+            in: db
+        )
+        #expect(addedTags.map(\.tag) == ["quarterly"])
+
+        let tagSummary = try await service.listAllTags(in: db)
+        #expect(tagSummary == [TagCountSummary(tag: "quarterly", fileCount: 1)])
+
+        let ftsTagHit = try await service.search(rawQuery: "quarterly", in: db)
+        #expect(ftsTagHit.results.first?.file.id == alpha.id)
+        #expect(ftsTagHit.results.first?.matchSource == .tag)
+
+        let remainingTags = try await service.removeTag("quarterly", fromFileID: alpha.id, in: db)
+        #expect(remainingTags.isEmpty)
+        let afterRemoveHit = try await service.search(rawQuery: "tag:quarterly", in: db)
+        #expect(afterRemoveHit.totalMatchedCount == 0)
+
+        // Starter Smart Collections including standalone `scope:ocr`
+        let collections = try await service.listSmartCollections(seedDefaultsIfNeeded: true, in: db)
+        #expect(collections.count == 3)
+        let ocrCollection = try #require(collections.first { $0.rawQuery == "scope:ocr" })
+        let ocrRun = try await service.runSmartCollection(ocrCollection, in: db)
+        #expect(ocrRun.totalMatchedCount == 1)
+        #expect(ocrRun.results.first?.file.filename == "receipt.png")
+    }
 }

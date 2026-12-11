@@ -99,6 +99,24 @@ public enum SearchIndexRepository {
         try syncFile(fileID: fileID, on: conn)
     }
 
+    public static func removeTag(
+        fileID: UUID,
+        tag: String,
+        on conn: SQLiteConnection
+    ) throws {
+        let normalizedTag = tag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedTag.isEmpty else { return }
+
+        let stmt = try conn.prepare(
+            "DELETE FROM file_tags WHERE file_id = ? AND LOWER(tag) = ?;"
+        )
+        try stmt.bind(fileID.uuidString, at: 1)
+        try stmt.bind(normalizedTag, at: 2)
+        try stmt.step()
+
+        try syncFile(fileID: fileID, on: conn)
+    }
+
     public static func listTags(fileID: UUID, on conn: SQLiteConnection) throws -> [String] {
         let stmt = try conn.prepare(
             "SELECT tag FROM file_tags WHERE file_id = ? ORDER BY tag ASC;"
@@ -111,6 +129,84 @@ public enum SearchIndexRepository {
             }
         }
         return tags
+    }
+
+    public static func listTagRecords(
+        fileID: UUID,
+        on conn: SQLiteConnection
+    ) throws -> [FileTagRecord] {
+        let stmt = try conn.prepare(
+            "SELECT file_id, tag, source, created_at FROM file_tags WHERE file_id = ? ORDER BY tag ASC;"
+        )
+        try stmt.bind(fileID.uuidString, at: 1)
+        var records: [FileTagRecord] = []
+        while try stmt.step() {
+            guard let idText = stmt.columnText(0),
+                let parsedFileID = UUID(uuidString: idText),
+                let tag = stmt.columnText(1),
+                let source = stmt.columnText(2),
+                let createdAt = stmt.columnDate(3)
+            else {
+                continue
+            }
+            records.append(
+                FileTagRecord(
+                    fileID: parsedFileID,
+                    tag: tag,
+                    source: source,
+                    createdAt: createdAt
+                )
+            )
+        }
+        return records
+    }
+
+    public static func listAllTagsWithCounts(
+        limit: Int = 30,
+        on conn: SQLiteConnection
+    ) throws -> [TagCountSummary] {
+        let stmt = try conn.prepare(
+            """
+            SELECT LOWER(ft.tag) AS tag_name, COUNT(DISTINCT ft.file_id) AS file_count
+            FROM file_tags ft
+            JOIN files f ON f.id = ft.file_id
+            WHERE f.status = 'active'
+            GROUP BY tag_name
+            ORDER BY file_count DESC, tag_name ASC
+            LIMIT ?;
+            """
+        )
+        try stmt.bind(max(1, limit), at: 1)
+        var summaries: [TagCountSummary] = []
+        while try stmt.step() {
+            guard let tag = stmt.columnText(0), let count = stmt.columnInt(1) else { continue }
+            summaries.append(TagCountSummary(tag: tag, fileCount: count))
+        }
+        return summaries
+    }
+
+    public static func topFileExtensions(
+        limit: Int = 6,
+        on conn: SQLiteConnection
+    ) throws -> [String] {
+        let stmt = try conn.prepare(
+            """
+            SELECT LOWER(file_extension) AS ext, COUNT(*) AS cnt
+            FROM files
+            WHERE status = 'active' AND LENGTH(file_extension) > 0
+            GROUP BY ext
+            ORDER BY cnt DESC, ext ASC
+            LIMIT ?;
+            """
+        )
+        try stmt.bind(max(1, limit), at: 1)
+        var extensions: [String] = []
+        while try stmt.step() {
+            if let ext = stmt.columnText(0), !ext.isEmpty {
+                extensions.append(ext)
+            }
+        }
+        return extensions
     }
 
     public static func indexedDocumentCount(on conn: SQLiteConnection) throws -> Int {
@@ -200,6 +296,35 @@ public enum SearchIndexRepository {
             bindings.append(.text(tagFilter.lowercased()))
         }
 
+        if !hasFTS {
+            switch query.sourceScope {
+            case .ocr:
+                whereClauses.append(
+                    """
+                    EXISTS (
+                        SELECT 1 FROM file_pages fp
+                        WHERE fp.file_id = f.id
+                          AND fp.source_kind IN ('ocrImage', 'ocrPDFPage')
+                          AND LENGTH(fp.text) > 0
+                    )
+                    """
+                )
+            case .content:
+                whereClauses.append(
+                    """
+                    EXISTS (
+                        SELECT 1 FROM file_pages fp
+                        WHERE fp.file_id = f.id
+                          AND fp.source_kind NOT IN ('ocrImage', 'ocrPDFPage')
+                          AND LENGTH(fp.text) > 0
+                    )
+                    """
+                )
+            case .all, .filename:
+                break
+            }
+        }
+
         let whereSQL = whereClauses.joined(separator: " AND ")
         let joinSQL =
             hasFTS
@@ -210,7 +335,7 @@ public enum SearchIndexRepository {
         let filenameSnippetSQL: String
         let extractedSnippetSQL: String
         let ocrSnippetSQL: String
-        let orderSQL: String
+        let tagsSnippetSQL: String
 
         if hasFTS {
             // BM25 returns negative numbers where more negative == better match; negate for descending score.
@@ -219,14 +344,28 @@ public enum SearchIndexRepository {
             filenameSnippetSQL = "snippet(search_index_fts, 1, '[', ']', '…', 10)"
             extractedSnippetSQL = "snippet(search_index_fts, 4, '[', ']', '…', 14)"
             ocrSnippetSQL = "snippet(search_index_fts, 5, '[', ']', '…', 14)"
-            orderSQL = "score DESC, COALESCE(f.modified_at, f.indexed_at) DESC, f.path ASC"
+            tagsSnippetSQL = "snippet(search_index_fts, 6, '[', ']', '…', 8)"
         } else {
             scoreSQL = "0.0"
             filenameSnippetSQL = "NULL"
             extractedSnippetSQL = "NULL"
             ocrSnippetSQL = "NULL"
-            orderSQL = "COALESCE(f.modified_at, f.indexed_at) DESC, f.path ASC"
+            tagsSnippetSQL = "NULL"
         }
+
+        let orderSQL: String =
+            switch query.sortOrder {
+            case .relevance:
+                hasFTS
+                    ? "score DESC, COALESCE(f.modified_at, f.indexed_at) DESC, f.path ASC"
+                    : "COALESCE(f.modified_at, f.indexed_at) DESC, f.path ASC"
+            case .modifiedDescending:
+                "COALESCE(f.modified_at, f.indexed_at) DESC, f.path ASC"
+            case .sizeDescending:
+                "f.size_bytes DESC, f.path ASC"
+            case .nameAscending:
+                "LOWER(f.filename) ASC, f.path ASC"
+            }
 
         let countSQL = """
             SELECT COUNT(*)
@@ -248,7 +387,8 @@ public enum SearchIndexRepository {
                    \(scoreSQL) AS score,
                    \(filenameSnippetSQL) AS fname_snippet,
                    \(extractedSnippetSQL) AS body_snippet,
-                   \(ocrSnippetSQL) AS ocr_snippet
+                   \(ocrSnippetSQL) AS ocr_snippet,
+                   \(tagsSnippetSQL) AS tags_snippet
             FROM files f
             \(joinSQL)
             LEFT JOIN file_metadata m ON m.file_id = f.id
@@ -268,6 +408,7 @@ public enum SearchIndexRepository {
             let fnameSnippet = stmt.columnText(23)
             let bodySnippet = stmt.columnText(24)
             let ocrSnippet = stmt.columnText(25)
+            let tagsSnippet = stmt.columnText(26)
 
             let matchInfo = try resolveMatchContext(
                 file: summary.file,
@@ -275,6 +416,7 @@ public enum SearchIndexRepository {
                 filenameSnippet: fnameSnippet,
                 extractedSnippet: bodySnippet,
                 ocrSnippet: ocrSnippet,
+                tagsSnippet: tagsSnippet,
                 on: conn
             )
 
@@ -298,12 +440,14 @@ public enum SearchIndexRepository {
             )
         }
 
-        // Re-sort after applying filename/exact-match adjustments.
-        hits.sort { lhs, rhs in
-            if lhs.score != rhs.score {
-                return lhs.score > rhs.score
+        if query.sortOrder == .relevance {
+            // Re-sort after applying filename/exact-match adjustments.
+            hits.sort { lhs, rhs in
+                if lhs.score != rhs.score {
+                    return lhs.score > rhs.score
+                }
+                return lhs.file.path < rhs.file.path
             }
-            return lhs.file.path < rhs.file.path
         }
 
         let elapsed = ContinuousClock.now - startedAt
@@ -365,11 +509,20 @@ public enum SearchIndexRepository {
         filenameSnippet: String?,
         extractedSnippet: String?,
         ocrSnippet: String?,
+        tagsSnippet: String?,
         on conn: SQLiteConnection
     ) throws -> MatchContext {
         guard query.hasTextQuery else {
+            let fallbackSource: SearchMatchSource =
+                if query.tagFilter != nil {
+                    .tag
+                } else if query.sourceScope == .ocr {
+                    .ocrText
+                } else {
+                    .metadata
+                }
             return MatchContext(
-                source: query.tagFilter != nil ? .tag : .metadata,
+                source: fallbackSource,
                 snippet: nil,
                 pageNumber: nil,
                 pageLabel: nil
@@ -383,6 +536,7 @@ public enum SearchIndexRepository {
 
         let hasOCRSnippet = ocrSnippet?.contains("[") == true
         let hasBodySnippet = extractedSnippet?.contains("[") == true
+        let hasTagsSnippet = tagsSnippet?.contains("[") == true
 
         if query.sourceScope == .ocr || (hasOCRSnippet && !hasBodySnippet && !filenameMatches) {
             let pageInfo = try findMatchingPage(
@@ -436,6 +590,15 @@ public enum SearchIndexRepository {
                 snippet: cleanSnippet(ocrSnippet) ?? pageInfo?.preview,
                 pageNumber: pageInfo?.pageNumber,
                 pageLabel: pageInfo?.label
+            )
+        }
+
+        if hasTagsSnippet {
+            return MatchContext(
+                source: .tag,
+                snippet: cleanSnippet(tagsSnippet),
+                pageNumber: nil,
+                pageLabel: nil
             )
         }
 

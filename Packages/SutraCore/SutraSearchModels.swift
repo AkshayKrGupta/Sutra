@@ -8,6 +8,25 @@ public enum SearchSourceScope: String, Sendable, Codable, Equatable, CaseIterabl
     case ocr
 }
 
+/// Ordering applied to search results in Main Search and CLI.
+public enum SearchSortOrder: String, Sendable, Codable, Equatable, CaseIterable, Identifiable {
+    case relevance
+    case modifiedDescending
+    case sizeDescending
+    case nameAscending
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .relevance: "Relevance"
+        case .modifiedDescending: "Newest Modified"
+        case .sizeDescending: "Largest Size"
+        case .nameAscending: "Name (A–Z)"
+        }
+    }
+}
+
 /// Comparison operator for `size:` search filters.
 public enum SearchSizeOperator: String, Sendable, Codable, Equatable {
     case greaterThan = ">"
@@ -40,6 +59,7 @@ public struct SearchQuery: Sendable, Codable, Equatable {
     public let sizeFilter: SearchSizeFilter?
     public let tagFilter: String?
     public let sourceScope: SearchSourceScope
+    public let sortOrder: SearchSortOrder
     public let limit: Int
 
     public init(
@@ -53,6 +73,7 @@ public struct SearchQuery: Sendable, Codable, Equatable {
         sizeFilter: SearchSizeFilter? = nil,
         tagFilter: String? = nil,
         sourceScope: SearchSourceScope = .all,
+        sortOrder: SearchSortOrder = .relevance,
         limit: Int = 50
     ) {
         self.rawQuery = rawQuery
@@ -65,6 +86,7 @@ public struct SearchQuery: Sendable, Codable, Equatable {
         self.sizeFilter = sizeFilter
         self.tagFilter = tagFilter
         self.sourceScope = sourceScope
+        self.sortOrder = sortOrder
         self.limit = limit
     }
 
@@ -80,6 +102,7 @@ public struct SearchQuery: Sendable, Codable, Equatable {
             || beforeDate != nil
             || sizeFilter != nil
             || tagFilter != nil
+            || sourceScope != .all
     }
 }
 
@@ -142,5 +165,98 @@ public struct SearchResponse: Sendable, Codable, Equatable {
         self.results = results
         self.totalMatchedCount = totalMatchedCount
         self.durationMilliseconds = durationMilliseconds
+    }
+}
+
+/// Persisted tag attached to an indexed file (`file_tags`).
+public struct FileTagRecord: Sendable, Codable, Equatable, Identifiable {
+    public let fileID: UUID
+    public let tag: String
+    public let source: String
+    public let createdAt: Date
+
+    public var id: String { "\(fileID.uuidString):\(tag)" }
+
+    public init(
+        fileID: UUID,
+        tag: String,
+        source: String = "manual",
+        createdAt: Date = Date()
+    ) {
+        self.fileID = fileID
+        self.tag = tag
+        self.source = source
+        self.createdAt = createdAt
+    }
+}
+
+/// Aggregate tag usage summary across active indexed files.
+public struct TagCountSummary: Sendable, Codable, Equatable, Identifiable {
+    public let tag: String
+    public let fileCount: Int
+
+    public var id: String { tag }
+
+    public init(tag: String, fileCount: Int) {
+        self.tag = tag
+        self.fileCount = fileCount
+    }
+}
+
+/// Saved dynamic search filter pinned in the sidebar and CLI (`smart_collections`, M9).
+public struct SmartCollection: Sendable, Codable, Equatable, Identifiable {
+    public let id: UUID
+    public var name: String
+    public var symbolName: String
+    public var rawQuery: String
+    public var rootID: UUID?
+    public var sortOrder: Int
+    public var isBuiltIn: Bool
+    public let createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        symbolName: String = "folder.badge.magnifyingglass",
+        rawQuery: String,
+        rootID: UUID? = nil,
+        sortOrder: Int = 0,
+        isBuiltIn: Bool = false,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.symbolName = symbolName
+        self.rawQuery = rawQuery
+        self.rootID = rootID
+        self.sortOrder = sortOrder
+        self.isBuiltIn = isBuiltIn
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Validated natural-language search interpretation produced by `SearchQueryInterpreter` (M9).
+public struct InterpretedSearchQuery: Sendable, Codable, Equatable {
+    public let originalPrompt: String
+    public let translatedQueryString: String
+    public let parsedQuery: SearchQuery
+    public let explanation: String
+    public let usedAppleFoundationModels: Bool
+
+    public init(
+        originalPrompt: String,
+        translatedQueryString: String,
+        parsedQuery: SearchQuery,
+        explanation: String,
+        usedAppleFoundationModels: Bool
+    ) {
+        self.originalPrompt = originalPrompt
+        self.translatedQueryString = translatedQueryString
+        self.parsedQuery = parsedQuery
+        self.explanation = explanation
+        self.usedAppleFoundationModels = usedAppleFoundationModels
     }
 }

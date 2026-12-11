@@ -676,4 +676,53 @@ struct SutraPersistenceTests {
         }
         #expect(emptyFiles.isEmpty)
     }
+
+    @Test("Schema v5 SmartCollectionRepository seeds once and supports CRUD")
+    func smartCollectionCRUDAndSeeding() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let firstSeed = try await db.write { conn in
+            try SmartCollectionRepository.seedStarterCollectionsIfNeeded(on: conn)
+        }
+        #expect(firstSeed)
+
+        let seeded = try await db.read { conn in
+            try SmartCollectionRepository.listAll(on: conn)
+        }
+        #expect(seeded.count == 3)
+        #expect(seeded.first?.name == "Recent PDFs")
+
+        // Deleting all seeded collections and re-seeding must respect user deletions.
+        try await db.write { conn in
+            for item in seeded {
+                try SmartCollectionRepository.delete(id: item.id, on: conn)
+            }
+        }
+        let secondSeed = try await db.write { conn in
+            try SmartCollectionRepository.seedStarterCollectionsIfNeeded(on: conn)
+        }
+        #expect(!secondSeed)
+        let afterDelete = try await db.read { conn in
+            try SmartCollectionRepository.listAll(on: conn)
+        }
+        #expect(afterDelete.isEmpty)
+
+        // Custom Smart Collection round-trip
+        let custom = SmartCollection(
+            name: "Tax PDFs",
+            symbolName: "tag",
+            rawQuery: "type:pdf tag:tax",
+            sortOrder: 5
+        )
+        try await db.write { conn in
+            try SmartCollectionRepository.upsert(custom, on: conn)
+        }
+        let fetched = try await db.read { conn in
+            try SmartCollectionRepository.find(byName: "tax pdfs", on: conn)
+        }
+        #expect(fetched?.id == custom.id)
+        #expect(fetched?.rawQuery == "type:pdf tag:tax")
+    }
 }

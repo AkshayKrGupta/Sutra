@@ -25,6 +25,12 @@ struct SutraIPCTests {
             .retryFailedJobs,
             .analyzeDuplicates(rootID: rootID, forceRecompute: false),
             .analyzeOrganizer(rootID: nil),
+            .addTag(fileID: rootID, tag: "finance", source: "manual"),
+            .removeTag(fileID: rootID, tag: "finance"),
+            .upsertSmartCollection(
+                SmartCollection(name: "Recent PDFs", rawQuery: "type:pdf")
+            ),
+            .deleteSmartCollection(id: rootID),
         ]
 
         let encoder = JSONEncoder()
@@ -52,6 +58,8 @@ struct SutraIPCTests {
             .status(snapshot),
             .scanRoots([]),
             .searchResults(searchResponse),
+            .tags([FileTagRecord(fileID: rootID, tag: "finance", source: "manual")]),
+            .smartCollections([SmartCollection(name: "Recent PDFs", rawQuery: "type:pdf")]),
         ]
         for response in responses {
             let encodedResponse = try encoder.encode(response)

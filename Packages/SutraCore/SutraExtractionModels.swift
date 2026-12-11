@@ -187,19 +187,25 @@ public struct FilePageRecord: Sendable, Codable, Equatable, Identifiable {
     }
 }
 
-/// Joined view of an indexed file, metadata, and extracted content/pages for inspection.
+/// Joined view of an indexed file, metadata, extracted content/pages, tags, and cached insight.
 public struct FileInspectionDetail: Sendable, Codable, Equatable {
     public let summary: IndexedFileSummary
     public let content: FileContentRecord?
     public let pages: [FilePageRecord]
+    public let tags: [FileTagRecord]
+    public let insight: FileInsightRecord?
 
     public init(
         summary: IndexedFileSummary,
         content: FileContentRecord?,
-        pages: [FilePageRecord]
+        pages: [FilePageRecord],
+        tags: [FileTagRecord] = [],
+        insight: FileInsightRecord? = nil
     ) {
         self.summary = summary
         self.content = content
         self.pages = pages
+        self.tags = tags
+        self.insight = insight
     }
 }
