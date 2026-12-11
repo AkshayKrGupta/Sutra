@@ -240,7 +240,7 @@ struct SettingsView: View {
                 }
 
                 Text(
-                    "Uses macOS authentication (Touch ID or login password) to guard the Sutra GUI window. It does not encrypt the local SQLite database or restrict the `sutra` CLI."
+                    "Uses macOS authentication (Touch ID or login password) to guard the Sutra GUI window. Sutra hardens local SQLite files to 0600 owner-only permissions and relies on macOS FileVault for full-disk encryption at rest; App Lock does not encrypt the database separately or restrict the `sutra` CLI."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -214,9 +214,16 @@ struct SutraThumbnailAsset: Sendable {
         }
         return "\(pixelWidth) × \(pixelHeight)"
     }
+
+    var pixelCount: Int? {
+        guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
+            return nil
+        }
+        return pixelWidth * pixelHeight
+    }
 }
 
-/// Bounded off-main-actor thumbnail cache powered by `ImageIO` downsampling.
+/// Bounded off-main-actor thumbnail LRU cache with entry and decoded-byte memory budgets (`M11`).
 actor SutraThumbnailLoader {
     static let shared = SutraThumbnailLoader()
 
@@ -226,9 +233,31 @@ actor SutraThumbnailLoader {
         let modifiedTime: TimeInterval
     }
 
-    private var cache: [CacheKey: SutraThumbnailAsset] = [:]
-    private var insertionOrder: [CacheKey] = []
-    private let maxEntries = 240
+    private struct CachedEntry {
+        let asset: SutraThumbnailAsset
+        let byteCost: Int
+    }
+
+    private var entriesByKey: [CacheKey: CachedEntry] = [:]
+    private var lruOrder: [CacheKey] = []
+    private let maxEntries: Int
+    private let maxMemoryBytes: Int
+    private(set) var currentMemoryBytes: Int = 0
+
+    init(maxEntries: Int = 240, maxMemoryBytes: Int = 32 * 1024 * 1024) {
+        self.maxEntries = max(1, maxEntries)
+        self.maxMemoryBytes = max(1, maxMemoryBytes)
+    }
+
+    var currentEntryCount: Int {
+        entriesByKey.count
+    }
+
+    func clear() {
+        entriesByKey.removeAll()
+        lruOrder.removeAll()
+        currentMemoryBytes = 0
+    }
 
     func thumbnail(
         for file: IndexedFile,
@@ -245,8 +274,9 @@ actor SutraThumbnailLoader {
 
         let mtime = file.modifiedAt?.timeIntervalSince1970 ?? 0
         let key = CacheKey(path: file.path, maxPixelSize: maxPixelSize, modifiedTime: mtime)
-        if let cached = cache[key] {
-            return cached
+        if let cached = entriesByKey[key] {
+            touch(key)
+            return cached.asset
         }
 
         let url = URL(fileURLWithPath: file.path)
@@ -284,14 +314,29 @@ actor SutraThumbnailLoader {
         return asset
     }
 
-    private func store(_ asset: SutraThumbnailAsset, for key: CacheKey) {
-        if cache[key] == nil {
-            insertionOrder.append(key)
+    private func touch(_ key: CacheKey) {
+        if let existingIndex = lruOrder.firstIndex(of: key) {
+            lruOrder.remove(at: existingIndex)
         }
-        cache[key] = asset
-        if insertionOrder.count > maxEntries, let evicted = insertionOrder.first {
-            insertionOrder.removeFirst()
-            cache.removeValue(forKey: evicted)
+        lruOrder.append(key)
+    }
+
+    private func store(_ asset: SutraThumbnailAsset, for key: CacheKey) {
+        let byteCost = max(1, asset.cgImage.bytesPerRow * asset.cgImage.height)
+        if let existing = entriesByKey[key] {
+            currentMemoryBytes -= existing.byteCost
+        }
+        entriesByKey[key] = CachedEntry(asset: asset, byteCost: byteCost)
+        currentMemoryBytes += byteCost
+        touch(key)
+
+        while entriesByKey.count > maxEntries || currentMemoryBytes > maxMemoryBytes,
+            let oldestKey = lruOrder.first
+        {
+            lruOrder.removeFirst()
+            if let removed = entriesByKey.removeValue(forKey: oldestKey) {
+                currentMemoryBytes = max(0, currentMemoryBytes - removed.byteCost)
+            }
         }
     }
 }

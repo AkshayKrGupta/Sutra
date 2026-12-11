@@ -14,7 +14,21 @@ struct DuplicatesView: View {
     @State private var isTrashConfirmationPresented = false
     @State private var quickLookService = QuickLookService()
     @State private var expandedComparisonGroupIDs: Set<UUID> = []
+    @State private var loupeGroup: DuplicateGroup?
     @State private var imageResolutions: [UUID: String] = [:]
+
+    private var resolutionPixelCounts: [UUID: Int] {
+        var counts: [UUID: Int] = [:]
+        for (id, label) in imageResolutions {
+            let parts = label.split(separator: "×").map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            if parts.count == 2, let w = Int(parts[0]), let h = Int(parts[1]), w > 0, h > 0 {
+                counts[id] = w * h
+            }
+        }
+        return counts
+    }
 
     var body: some View {
         ScrollView {
@@ -34,6 +48,31 @@ struct DuplicatesView: View {
             .padding(24)
         }
         .navigationTitle("Duplicates")
+        .sheet(item: $loupeGroup) { group in
+            DuplicateImageLoupeSheet(
+                group: group,
+                recommendedKeepID: store.recommendedKeepFileID(
+                    in: group,
+                    resolutionHints: resolutionPixelCounts
+                ),
+                selectedFileIDs: $store.selectedDuplicateFileIDs,
+                imageResolutions: imageResolutions,
+                onQuickLook: { path in
+                    if let error = quickLookService.togglePreview(forPath: path) {
+                        store.errorMessage = error.userMessage
+                    }
+                },
+                onRevealInFinder: { path in
+                    _ = store.revealInFinder(path: path)
+                }
+            )
+        }
+        .safeAreaInset(edge: .bottom) {
+            if store.maintenance.lastTrashedBatchID != nil && store.maintenance.lastTrashedCount > 0
+            {
+                trashUndoToastBanner
+            }
+        }
         .confirmationDialog(
             "Move \(store.selectedDuplicateFileIDs.count) selected file(s) to macOS Trash?",
             isPresented: $isTrashConfirmationPresented,
@@ -132,7 +171,11 @@ struct DuplicatesView: View {
     }
 
     private func categoryPicker(report: DuplicateAnalysisReport) -> some View {
-        HStack(spacing: 12) {
+        let canAutoSelectKeep =
+            (selectedCategory == .exactDuplicate && !report.exactGroups.isEmpty)
+            || (selectedCategory == .nearDuplicate && !report.nearDuplicateGroups.isEmpty)
+
+        return HStack(spacing: 12) {
             Picker("Category", selection: $selectedCategory) {
                 Text("Exact (\(report.exactGroups.count))")
                     .tag(DuplicateMatchKind.exactDuplicate)
@@ -145,9 +188,21 @@ struct DuplicatesView: View {
 
             Spacer()
 
-            if selectedCategory == .exactDuplicate && !report.exactGroups.isEmpty {
+            if canAutoSelectKeep {
+                Picker("Keep Rule", selection: $store.duplicateKeepRule) {
+                    ForEach(DuplicateKeepRule.allCases) { rule in
+                        Text(rule.displayName).tag(rule)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 170)
+
                 Button("Select Non-Keep Copies") {
-                    store.selectNonKeepExactDuplicates()
+                    store.selectNonKeepDuplicates(
+                        for: selectedCategory,
+                        resolutionHints: resolutionPixelCounts
+                    )
                 }
                 .controlSize(.small)
             }
@@ -221,6 +276,10 @@ struct DuplicatesView: View {
                 fileExtension: $0.file.fileExtension, uti: $0.file.uti)
         }
         let isComparing = expandedComparisonGroupIDs.contains(group.id)
+        let recommendedKeepID = store.recommendedKeepFileID(
+            in: group,
+            resolutionHints: resolutionPixelCounts
+        )
 
         return SutraSurfaceCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
@@ -246,6 +305,11 @@ struct DuplicatesView: View {
                             }
                         }
                         .controlSize(.small)
+
+                        Button("Loupe…") {
+                            loupeGroup = group
+                        }
+                        .controlSize(.small)
                     }
                     if group.potentialSavingsBytes > 0 {
                         SutraBadgePill(
@@ -259,13 +323,27 @@ struct DuplicatesView: View {
                 }
 
                 if isComparing {
-                    sideBySideComparisonStrip(group)
+                    DuplicateSideBySideStrip(
+                        group: group,
+                        recommendedKeepID: recommendedKeepID,
+                        selectedFileIDs: store.selectedDuplicateFileIDs,
+                        imageResolutions: imageResolutions,
+                        onToggleSelection: { store.toggleDuplicateSelection(fileID: $0) },
+                        onResolutionLoaded: { id, resolution in
+                            if let resolution {
+                                imageResolutions[id] = resolution
+                            }
+                        },
+                        onOpenLoupe: { loupeGroup = group }
+                    )
                 }
 
                 Divider()
 
                 ForEach(group.items) { item in
                     let isSelected = store.selectedDuplicateFileIDs.contains(item.file.id)
+                    let isSuggestedKeep =
+                        item.file.id == recommendedKeepID && group.kind != .visuallySimilar
                     HStack(spacing: 10) {
                         Button {
                             store.toggleDuplicateSelection(fileID: item.file.id)
@@ -293,10 +371,12 @@ struct DuplicatesView: View {
                             HStack(spacing: 6) {
                                 Text(item.file.filename)
                                     .fontWeight(.medium)
-                                if item.isSuggestedKeep && group.kind != .visuallySimilar {
+                                if isSuggestedKeep {
                                     SutraBadgePill(text: "Suggested Keep", tint: .blue)
                                 }
-                                if let resolution = imageResolutions[item.file.id] {
+                                if let resolution =
+                                    imageResolutions[item.file.id] ?? item.formattedResolution
+                                {
                                     Text(resolution)
                                         .font(.caption2)
                                         .monospacedDigit()
@@ -342,60 +422,40 @@ struct DuplicatesView: View {
         }
     }
 
-    private func sideBySideComparisonStrip(_ group: DuplicateGroup) -> some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            HStack(spacing: 12) {
-                ForEach(group.items) { item in
-                    let isSelected = store.selectedDuplicateFileIDs.contains(item.file.id)
-                    VStack(alignment: .leading, spacing: 6) {
-                        SutraAsyncThumbnailView(file: item.file, size: 120, cornerRadius: 8) {
-                            resolution in
-                            if let resolution {
-                                imageResolutions[item.file.id] = resolution
-                            }
-                        }
-
-                        Text(item.file.filename)
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                            .frame(width: 120, alignment: .leading)
-
-                        Text(
-                            [
-                                ByteCountFormatter.string(
-                                    fromByteCount: item.file.sizeBytes, countStyle: .file),
-                                imageResolutions[item.file.id],
-                            ]
-                            .compactMap { $0 }
-                            .joined(separator: " • ")
-                        )
-                        .font(.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-
-                        if let modifiedAt = item.file.modifiedAt {
-                            Text(modifiedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-
-                        Button {
-                            store.toggleDuplicateSelection(fileID: item.file.id)
-                        } label: {
-                            Label(
-                                isSelected ? "Marked for Trash" : "Select",
-                                systemImage: isSelected ? "checkmark.square.fill" : "square"
-                            )
-                            .font(.caption2)
-                        }
-                        .controlSize(.small)
-                    }
-                    .padding(10)
-                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
-                }
+    private var trashUndoToastBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash")
+                .foregroundStyle(.secondary)
+            Text("Moved \(store.maintenance.lastTrashedCount) file(s) to Trash")
+                .font(.callout.weight(.medium))
+            Spacer()
+            Button("Undo") {
+                Task { await store.undoLastTrashBatch() }
             }
-            .padding(.vertical, 4)
+            .buttonStyle(.borderedProminent)
+            .tint(SutraTheme.copperAccent)
+            .controlSize(.small)
+            .disabled(store.isPerformingFileOperation)
+
+            Button {
+                store.dismissTrashUndoToast()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss Trash notification")
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(SutraTheme.hairlineBorder, lineWidth: 1)
+        )
+        .shadow(radius: 6, y: 2)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
     }
 
     private var emptyAnalysisPrompt: some View {
@@ -423,82 +483,16 @@ struct DuplicatesView: View {
     }
 
     private var journalSection: some View {
-        SutraSurfaceCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Recoverable File Operations Journal", systemImage: "trash")
-                        .font(.headline)
-                    Spacer()
-                    Text("\(store.operationJournal.count) entry(s)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        DuplicateJournalCard(
+            entries: store.operationJournal,
+            isPerformingOperation: store.isPerformingFileOperation,
+            onRestore: { entry in Task { await store.restoreJournalEntry(entry) } },
+            onQuickLook: { path in
+                if let error = quickLookService.togglePreview(forPath: path) {
+                    store.errorMessage = error.userMessage
                 }
-
-                if store.operationJournal.isEmpty {
-                    Text("No files have been moved to Trash through Sutra yet.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(store.operationJournal.prefix(15)) { entry in
-                        HStack(spacing: 10) {
-                            Image(
-                                systemName: entry.operationKind == .moveToTrash
-                                    ? "trash" : "arrow.uturn.backward"
-                            )
-                            .foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.filename)
-                                    .fontWeight(.medium)
-                                Text(entry.sourcePath)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            Spacer()
-                            SutraBadgePill(
-                                text: entry.status.rawValue.capitalized,
-                                tint: entry.status == .restored
-                                    ? .blue
-                                    : (entry.status == .completed ? .green : .orange)
-                            )
-                            if entry.operationKind == .moveToTrash && entry.status == .completed {
-                                Button("Restore") {
-                                    Task { await store.restoreJournalEntry(entry) }
-                                }
-                                .controlSize(.small)
-                                .disabled(store.isPerformingFileOperation)
-                            } else if let activePath = existingJournalPath(for: entry) {
-                                Button {
-                                    if let error = quickLookService.togglePreview(
-                                        forPath: activePath)
-                                    {
-                                        store.errorMessage = error.userMessage
-                                    }
-                                } label: {
-                                    Image(systemName: "eye")
-                                }
-                                .controlSize(.small)
-                                .accessibilityLabel("Quick Look \(entry.filename)")
-
-                                Button("Finder") {
-                                    _ = store.revealInFinder(path: activePath)
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-                        Divider()
-                    }
-                }
-            }
-        }
-    }
-
-    private func existingJournalPath(for entry: FileOperationJournalEntry) -> String? {
-        let candidate =
-            entry.status == .restored
-            ? (entry.destinationPath ?? entry.sourcePath)
-            : entry.sourcePath
-        return FileManager.default.fileExists(atPath: candidate) ? candidate : nil
+            },
+            onRevealInFinder: { path in _ = store.revealInFinder(path: path) }
+        )
     }
 }

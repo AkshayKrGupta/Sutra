@@ -13,7 +13,10 @@ import SutraSimilarity
 final class DuplicatesOrganizerCoordinator {
     var duplicateReport: DuplicateAnalysisReport?
     var isAnalyzingDuplicates: Bool = false
+    var duplicateKeepRule: DuplicateKeepRule = .oldest
     var selectedDuplicateFileIDs: Set<UUID> = []
+    var lastTrashedBatchID: UUID?
+    var lastTrashedCount: Int = 0
     var organizerProposal: FolderOrganizationProposal?
     var selectedOrganizerRootID: UUID?
     var selectedOrganizerMoveIDs: Set<UUID> = []
@@ -88,17 +91,43 @@ final class DuplicatesOrganizerCoordinator {
         }
     }
 
-    /// Selects only non-keep items in confirmed exact duplicate groups (`ADR-014`).
-    /// Visually similar images are never preselected.
-    func selectNonKeepExactDuplicates() {
-        guard let report = duplicateReport else { return }
+    func recommendedKeepFileID(
+        in group: DuplicateGroup,
+        resolutionHints: [UUID: Int] = [:]
+    ) -> UUID? {
+        duplicateKeepRule.recommendedKeepFileID(in: group, resolutionHints: resolutionHints)
+    }
+
+    /// Selects non-keep items in confirmed `.exactDuplicate` or `.nearDuplicate` groups using `duplicateKeepRule`.
+    /// Visually similar images are never auto-selected (`ADR-014`).
+    func selectNonKeepDuplicates(
+        for category: DuplicateMatchKind,
+        resolutionHints: [UUID: Int] = [:]
+    ) {
+        guard category != .visuallySimilar, let report = duplicateReport else { return }
+        let groups: [DuplicateGroup] =
+            switch category {
+            case .exactDuplicate: report.exactGroups
+            case .nearDuplicate: report.nearDuplicateGroups
+            case .visuallySimilar: []
+            }
         var ids: Set<UUID> = []
-        for group in report.exactGroups {
-            for item in group.items where !item.isSuggestedKeep {
+        for group in groups {
+            let keepID = duplicateKeepRule.recommendedKeepFileID(
+                in: group,
+                resolutionHints: resolutionHints
+            )
+            for item in group.items where item.file.id != keepID {
                 ids.insert(item.file.id)
             }
         }
         selectedDuplicateFileIDs = ids
+    }
+
+    /// Selects only non-keep items in confirmed exact duplicate groups (`ADR-014`).
+    /// Visually similar images are never preselected.
+    func selectNonKeepExactDuplicates() {
+        selectNonKeepDuplicates(for: .exactDuplicate)
     }
 
     func moveSelectedDuplicatesToTrash() async {
@@ -131,8 +160,11 @@ final class DuplicatesOrganizerCoordinator {
                     userMessage: "Unexpected helper response while moving files to Trash."
                 )
             }
+            let completed = entries.filter { $0.status == .completed }
             selectedDuplicateFileIDs.removeAll()
-            host.statusMessage = "Moved \(entries.count) file(s) to macOS Trash."
+            lastTrashedBatchID = completed.first?.batchID
+            lastTrashedCount = completed.count
+            host.statusMessage = "Moved \(completed.count) file(s) to macOS Trash."
             await host.refreshFromDatabase(
                 fallbackMessage: "Failed to refresh index after Trash operation."
             )
@@ -393,9 +425,59 @@ final class DuplicatesOrganizerCoordinator {
         }
     }
 
+    func dismissTrashUndoToast() {
+        lastTrashedBatchID = nil
+        lastTrashedCount = 0
+    }
+
+    func undoLastTrashBatch() async {
+        guard let host, let batchID = lastTrashedBatchID else { return }
+        isPerformingFileOperation = true
+        host.errorMessage = nil
+        defer { isPerformingFileOperation = false }
+
+        let storagePaths = host.storagePaths
+        do {
+            let response = try await helperController.client.sendWithFallback(
+                .undoOperationBatch(batchID: batchID, allowCollisionRename: true)
+            ) { @Sendable in
+                let restored = try await AppDatabaseSupport.withWriterDatabase(
+                    storagePaths: storagePaths
+                ) { db in
+                    try await SafeFileOperationService().undoBatch(
+                        batchID: batchID,
+                        allowCollisionRename: true,
+                        in: db
+                    )
+                }
+                return .fileOperations(restored)
+            }
+            let restoredCount =
+                if case .fileOperations(let entries) = response { entries.count } else {
+                    lastTrashedCount
+                }
+            dismissTrashUndoToast()
+            host.statusMessage = "Restored \(restoredCount) file(s) from Trash."
+            await host.refreshFromDatabase(
+                fallbackMessage: "Failed to refresh index after undoing Trash batch."
+            )
+            if duplicateReport != nil {
+                await analyzeDuplicates()
+            }
+        } catch {
+            host.recordError(
+                error,
+                fallbackCode: .operationConflict,
+                fallbackMessage: "Failed to undo recent Trash batch."
+            )
+        }
+    }
+
     func clearAll() {
         duplicateReport = nil
         selectedDuplicateFileIDs.removeAll()
+        lastTrashedBatchID = nil
+        lastTrashedCount = 0
         organizerProposal = nil
         selectedOrganizerRootID = nil
         selectedOrganizerMoveIDs.removeAll()

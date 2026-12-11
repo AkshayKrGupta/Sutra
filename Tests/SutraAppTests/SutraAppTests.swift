@@ -765,4 +765,139 @@ struct SutraAppTests {
         )
         #expect(pausedProgress.statusLine == "Indexing paused • 5 queued")
     }
+
+    @Test(
+        "M11 Duplicate keep rules select exact/near copies cleanly, block visuallySimilar, compute metadata diffs, and undo Trash batch"
+    )
+    @MainActor
+    func m11DuplicateKeepRulesMetadataDiffAndTrashUndoTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraM11DupApp-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folderA = base.appending(path: "FolderA", directoryHint: .isDirectory)
+        let folderB = base.appending(path: "FolderB/Nested", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folderA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folderB, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let oldFileURL = folderA.appending(path: "copy-a.txt")
+        let newFileURL = folderB.appending(path: "copy-b.txt")
+        let payload = Data("identical-archive-payload-for-m11".utf8)
+        try payload.write(to: oldFileURL)
+        try payload.write(to: newFileURL)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+            ofItemAtPath: oldFileURL.path(percentEncoded: false)
+        )
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1_700_100_000)],
+            ofItemAtPath: newFileURL.path(percentEncoded: false)
+        )
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: BackgroundHelperController(
+                client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable")
+            )
+        )
+        await store.addAndScanFolder(at: base)
+        await store.analyzeDuplicates()
+
+        let exactGroup = try #require(store.duplicateReport?.exactGroups.first)
+        #expect(exactGroup.items.count == 2)
+
+        // Metadata diff detects differing folder and modified timestamp
+        let diff = DuplicateMetadataDiff(items: exactGroup.items, resolutions: [:])
+        #expect(diff.hasFolderDiff)
+        #expect(diff.hasModifiedDiff)
+        #expect(!diff.hasSizeDiff)
+
+        // Keep Newest selects oldFileURL for Trash
+        store.maintenance.duplicateKeepRule = .newest
+        store.selectNonKeepDuplicates(for: .exactDuplicate)
+        let oldID = try #require(
+            exactGroup.items.first { $0.file.filename == "copy-a.txt" }?.file.id
+        )
+        let newID = try #require(
+            exactGroup.items.first { $0.file.filename == "copy-b.txt" }?.file.id
+        )
+        #expect(store.selectedDuplicateFileIDs == [oldID])
+
+        // Visually similar selection must remain blocked (`ADR-014`)
+        store.selectedDuplicateFileIDs.removeAll()
+        store.selectNonKeepDuplicates(for: .visuallySimilar)
+        #expect(store.selectedDuplicateFileIDs.isEmpty)
+
+        // Move non-keep duplicate to Trash -> undo toast state populated -> undo restores it cleanly
+        store.selectNonKeepDuplicates(for: .exactDuplicate)
+        await store.moveSelectedDuplicatesToTrash()
+        #expect(store.maintenance.lastTrashedBatchID != nil)
+        #expect(store.maintenance.lastTrashedCount == 1)
+        #expect(!FileManager.default.fileExists(atPath: oldFileURL.path(percentEncoded: false)))
+
+        await store.undoLastTrashBatch()
+        #expect(store.maintenance.lastTrashedBatchID == nil)
+        #expect(store.maintenance.lastTrashedCount == 0)
+        #expect(FileManager.default.fileExists(atPath: oldFileURL.path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: newFileURL.path(percentEncoded: false)))
+        _ = newID
+    }
+
+    @Test("SutraThumbnailLoader enforces decoded-byte LRU memory budget")
+    func m11ThumbnailLoaderMemoryBudgetTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraThumbMem-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let rootID = UUID()
+        var files: [IndexedFile] = []
+        for idx in 0..<3 {
+            let url = base.appending(path: "img-\(idx).png")
+            let ctx = CGContext(
+                data: nil,
+                width: 64,
+                height: 64,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )!
+            ctx.setFillColor(CGColor(red: 0.2 * CGFloat(idx + 1), green: 0.4, blue: 0.6, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+            let image = ctx.makeImage()!
+            let dest = CGImageDestinationCreateWithURL(
+                url as CFURL, "public.png" as CFString, 1, nil)!
+            CGImageDestinationAddImage(dest, image, nil)
+            CGImageDestinationFinalize(dest)
+
+            files.append(
+                IndexedFile(
+                    rootID: rootID,
+                    identity: FileIdentity(revisionToken: "t:\(idx)"),
+                    path: url.path(percentEncoded: false),
+                    filename: "img-\(idx).png",
+                    fileExtension: "png",
+                    uti: "public.png",
+                    sizeBytes: 500,
+                    createdAt: nil,
+                    modifiedAt: nil
+                )
+            )
+        }
+
+        // Each 64x64 RGBA thumbnail (~16,384 bytes) triggers LRU eviction under a 20,000-byte cap.
+        let loader = SutraThumbnailLoader(maxEntries: 10, maxMemoryBytes: 20_000)
+        for file in files {
+            _ = await loader.thumbnail(for: file, maxPixelSize: 64)
+        }
+        let entries = await loader.currentEntryCount
+        let memoryBytes = await loader.currentMemoryBytes
+        #expect(entries == 1)
+        #expect(memoryBytes <= 20_000)
+    }
 }

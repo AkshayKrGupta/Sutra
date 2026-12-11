@@ -128,6 +128,10 @@ final class SutraAppStore: AppCoordinatorHost {
 
     var duplicateReport: DuplicateAnalysisReport? { maintenance.duplicateReport }
     var isAnalyzingDuplicates: Bool { maintenance.isAnalyzingDuplicates }
+    var duplicateKeepRule: DuplicateKeepRule {
+        get { maintenance.duplicateKeepRule }
+        set { maintenance.duplicateKeepRule = newValue }
+    }
     var selectedDuplicateFileIDs: Set<UUID> {
         get { maintenance.selectedDuplicateFileIDs }
         set { maintenance.selectedDuplicateFileIDs = newValue }
@@ -336,8 +340,22 @@ final class SutraAppStore: AppCoordinatorHost {
     func toggleDuplicateSelection(fileID: UUID) {
         maintenance.toggleDuplicateSelection(fileID: fileID)
     }
+    func recommendedKeepFileID(
+        in group: DuplicateGroup,
+        resolutionHints: [UUID: Int] = [:]
+    ) -> UUID? {
+        maintenance.recommendedKeepFileID(in: group, resolutionHints: resolutionHints)
+    }
+    func selectNonKeepDuplicates(
+        for category: DuplicateMatchKind,
+        resolutionHints: [UUID: Int] = [:]
+    ) {
+        maintenance.selectNonKeepDuplicates(for: category, resolutionHints: resolutionHints)
+    }
     func selectNonKeepExactDuplicates() { maintenance.selectNonKeepExactDuplicates() }
     func moveSelectedDuplicatesToTrash() async { await maintenance.moveSelectedDuplicatesToTrash() }
+    func undoLastTrashBatch() async { await maintenance.undoLastTrashBatch() }
+    func dismissTrashUndoToast() { maintenance.dismissTrashUndoToast() }
     func restoreJournalEntry(
         _ entry: FileOperationJournalEntry,
         allowCollisionRename: Bool = false
