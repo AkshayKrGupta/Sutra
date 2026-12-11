@@ -57,15 +57,18 @@ public struct DiscoveryOptions: Sendable, Equatable {
     public let includeHiddenFiles: Bool
     public let skipPackageDescendants: Bool
     public let excludedDirectoryPaths: Set<String>
+    public let exclusionPatterns: [String]
 
     public init(
         includeHiddenFiles: Bool = false,
         skipPackageDescendants: Bool = true,
-        excludedDirectoryPaths: Set<String> = []
+        excludedDirectoryPaths: Set<String> = [],
+        exclusionPatterns: [String] = []
     ) {
         self.includeHiddenFiles = includeHiddenFiles
         self.skipPackageDescendants = skipPackageDescendants
         self.excludedDirectoryPaths = excludedDirectoryPaths
+        self.exclusionPatterns = ScanRootExclusionMatcher.normalizePatterns(exclusionPatterns)
     }
 }
 
@@ -200,10 +203,24 @@ public enum DirectoryDiscoverer {
         while let itemURL = enumerator?.nextObject() as? URL {
             let itemPath = SutraStoragePaths.normalizedPath(for: itemURL, resolvingSymlinks: false)
 
+            let isDirectory =
+                (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+
             if options.excludedDirectoryPaths.contains(where: {
                 itemPath == $0 || itemPath.hasPrefix($0 + "/")
             }) {
-                enumerator?.skipDescendants()
+                if isDirectory { enumerator?.skipDescendants() }
+                continue
+            }
+
+            if !options.exclusionPatterns.isEmpty,
+                ScanRootExclusionMatcher.isExcluded(
+                    path: itemPath,
+                    underRootPath: rootPath,
+                    patterns: options.exclusionPatterns
+                )
+            {
+                if isDirectory { enumerator?.skipDescendants() }
                 continue
             }
 

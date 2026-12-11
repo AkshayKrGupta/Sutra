@@ -22,7 +22,7 @@ public final class FolderWatcherService: @unchecked Sendable {
 
     private var streamRef: FSEventStreamRef?
     private var callbackBox: StreamCallbackBox?
-    private var watchedRoots: [(id: UUID, path: String)] = []
+    private var watchedRoots: [(id: UUID, path: String, exclusionPatterns: [String])] = []
     private var pendingRootIDs: Set<UUID> = []
     private var debounceTask: Task<Void, Never>?
 
@@ -45,9 +45,9 @@ public final class FolderWatcherService: @unchecked Sendable {
         stop()
     }
 
-    /// Updates the watched root set; restarts the FSEvents stream only when active paths change.
+    /// Updates the watched root set; restarts the FSEvents stream only when active paths or exclusions change.
     public func updateWatchedRoots(_ roots: [ScanRoot]) {
-        let activeRoots: [(id: UUID, path: String)] =
+        let activeRoots: [(id: UUID, path: String, exclusionPatterns: [String])] =
             roots
             .filter { !$0.isPaused && $0.accessStatus == .accessible }
             .map { root in
@@ -55,7 +55,7 @@ public final class FolderWatcherService: @unchecked Sendable {
                     for: URL(fileURLWithPath: root.path, isDirectory: true),
                     resolvingSymlinks: true
                 )
-                return (id: root.id, path: normalized)
+                return (id: root.id, path: normalized, exclusionPatterns: root.exclusionPatterns)
             }
             .sorted { $0.path < $1.path }
 
@@ -64,6 +64,7 @@ public final class FolderWatcherService: @unchecked Sendable {
             watchedRoots.count == activeRoots.count
             && zip(watchedRoots, activeRoots).allSatisfy { lhs, rhs in
                 lhs.id == rhs.id && lhs.path == rhs.path
+                    && lhs.exclusionPatterns == rhs.exclusionPatterns
             }
         if unchanged && (activeRoots.isEmpty || streamRef != nil) {
             stateLock.unlock()
@@ -185,6 +186,15 @@ public final class FolderWatcherService: @unchecked Sendable {
             }
             for root in watchedRoots {
                 if path == root.path || path.hasPrefix(root.path + "/") {
+                    if !root.exclusionPatterns.isEmpty,
+                        ScanRootExclusionMatcher.isExcluded(
+                            path: path,
+                            underRootPath: root.path,
+                            patterns: root.exclusionPatterns
+                        )
+                    {
+                        continue
+                    }
                     matchedRoots.insert(root.id)
                 }
             }

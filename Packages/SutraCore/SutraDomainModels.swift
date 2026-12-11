@@ -23,6 +23,105 @@ public enum RootAccessStatus: String, Sendable, Codable, Equatable {
     case unmounted
 }
 
+/// Wildcard and path-component exclusion pattern matcher for scan roots (M10).
+public enum ScanRootExclusionMatcher: Sendable {
+    public static let defaultPatterns: [String] = [
+        ".git",
+        "node_modules",
+        ".venv",
+        "DerivedData",
+        "*.tmp",
+    ]
+
+    public static func normalizePatterns(_ raw: [String]) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for entry in raw {
+            var trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+            while trimmed.hasSuffix("/") && trimmed.count > 1 {
+                trimmed.removeLast()
+            }
+            while trimmed.hasPrefix("./") {
+                trimmed.removeFirst(2)
+            }
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+            result.append(trimmed)
+        }
+        return result
+    }
+
+    public static func isExcluded(
+        path: String,
+        underRootPath rootPath: String,
+        patterns: [String]
+    ) -> Bool {
+        let normalizedPatterns = normalizePatterns(patterns)
+        guard !normalizedPatterns.isEmpty else { return false }
+
+        let relative: String
+        if path == rootPath {
+            return false
+        } else if path.hasPrefix(rootPath + "/") {
+            relative = String(path.dropFirst(rootPath.count + 1))
+        } else {
+            relative = path
+        }
+        guard !relative.isEmpty else { return false }
+
+        let components = relative.split(separator: "/").map(String.init)
+        return normalizedPatterns.contains { pattern in
+            matches(pattern: pattern, relativePath: relative, components: components)
+        }
+    }
+
+    private static func matches(
+        pattern: String,
+        relativePath: String,
+        components: [String]
+    ) -> Bool {
+        if pattern.contains("/") {
+            if relativePath == pattern || relativePath.hasPrefix(pattern + "/") {
+                return true
+            }
+            return matchesGlob(pattern, relativePath)
+        }
+        return components.contains { component in
+            component == pattern || matchesGlob(pattern, component)
+        }
+    }
+
+    /// Iterative two-pointer glob matcher supporting `*` (zero or more chars) and `?` (single char).
+    public static func matchesGlob(_ pattern: String, _ text: String) -> Bool {
+        let p = Array(pattern)
+        let t = Array(text)
+        var pi = 0
+        var ti = 0
+        var starIndex: Int?
+        var matchIndex = 0
+
+        while ti < t.count {
+            if pi < p.count && (p[pi] == "?" || p[pi] == t[ti]) {
+                pi += 1
+                ti += 1
+            } else if pi < p.count && p[pi] == "*" {
+                starIndex = pi
+                matchIndex = ti
+                pi += 1
+            } else if let s = starIndex {
+                pi = s + 1
+                matchIndex += 1
+                ti = matchIndex
+            } else {
+                return false
+            }
+        }
+        while pi < p.count && p[pi] == "*" {
+            pi += 1
+        }
+        return pi == p.count
+    }
+}
+
 /// A folder explicitly selected by the user for local indexing.
 public struct ScanRoot: Sendable, Codable, Equatable, Identifiable {
     public let id: UUID
@@ -31,6 +130,7 @@ public struct ScanRoot: Sendable, Codable, Equatable, Identifiable {
     public let bookmarkData: Data?
     public let accessStatus: RootAccessStatus
     public let isPaused: Bool
+    public let exclusionPatterns: [String]
     public let createdAt: Date
     public let updatedAt: Date
     public let lastScannedAt: Date?
@@ -43,6 +143,7 @@ public struct ScanRoot: Sendable, Codable, Equatable, Identifiable {
         bookmarkData: Data? = nil,
         accessStatus: RootAccessStatus = .accessible,
         isPaused: Bool = false,
+        exclusionPatterns: [String] = ScanRootExclusionMatcher.defaultPatterns,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         lastScannedAt: Date? = nil,
@@ -54,6 +155,7 @@ public struct ScanRoot: Sendable, Codable, Equatable, Identifiable {
         self.bookmarkData = bookmarkData
         self.accessStatus = accessStatus
         self.isPaused = isPaused
+        self.exclusionPatterns = ScanRootExclusionMatcher.normalizePatterns(exclusionPatterns)
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.lastScannedAt = lastScannedAt

@@ -315,6 +315,14 @@ public enum IndexedFileRepository {
         return value
     }
 
+    public static func removeFiles(ids: [UUID], on conn: SQLiteConnection) throws {
+        try SQLiteBatchQuery.forEachUniqueUUIDChunk(ids) { chunk, placeholders in
+            let stmt = try conn.prepare("DELETE FROM files WHERE id IN (\(placeholders));")
+            try SQLiteBatchQuery.bindUUIDs(chunk, to: stmt)
+            try stmt.step()
+        }
+    }
+
     private static func decodeFile(from stmt: SQLiteStatement) -> IndexedFile? {
         guard
             let idText = stmt.columnText(0),

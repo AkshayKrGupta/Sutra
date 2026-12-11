@@ -125,6 +125,15 @@ public actor BackgroundHelperRuntime: IPCRequestHandling {
                 await refreshWatcher(isPaused: loadPreferencesSafely().isIndexingPaused)
                 return .acknowledged(contractVersion: IPCContractVersion.current)
 
+            case .updateRootExclusions(let rootID, let patterns):
+                let scanner = FolderScanService(database: db, storagePaths: storagePaths)
+                let result = try await scanner.updateExclusionPatterns(
+                    rootID: rootID,
+                    patterns: patterns
+                )
+                await refreshWatcher(isPaused: loadPreferencesSafely().isIndexingPaused)
+                return .scanRoots([result.root])
+
             case .startScan(let maybeRootID):
                 let scanner = FolderScanService(database: db, storagePaths: storagePaths)
                 let sessions: [ScanSession]

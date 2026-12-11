@@ -3,24 +3,53 @@ import SutraCore
 
 /// Persistence operations for `scan_roots`.
 public enum ScanRootRepository {
+    private static let baseColumns = """
+        id, path, display_name, bookmark_data, access_status, is_paused,
+        created_at, updated_at, last_scanned_at, last_scan_status
+        """
+
     public static func upsert(_ root: ScanRoot, on conn: SQLiteConnection) throws {
-        let stmt = try conn.prepare(
-            """
-            INSERT INTO scan_roots (
-                id, path, display_name, bookmark_data, access_status, is_paused,
-                created_at, updated_at, last_scanned_at, last_scan_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                path = excluded.path,
-                display_name = excluded.display_name,
-                bookmark_data = COALESCE(excluded.bookmark_data, scan_roots.bookmark_data),
-                access_status = excluded.access_status,
-                is_paused = excluded.is_paused,
-                updated_at = excluded.updated_at,
-                last_scanned_at = COALESCE(excluded.last_scanned_at, scan_roots.last_scanned_at),
-                last_scan_status = COALESCE(excluded.last_scan_status, scan_roots.last_scan_status);
-            """
-        )
+        let hasExclusions = try hasExclusionPatternsColumn(on: conn)
+        let exclusionsJSON = encodePatterns(root.exclusionPatterns)
+
+        let sql: String
+        if hasExclusions {
+            sql = """
+                INSERT INTO scan_roots (
+                    id, path, display_name, bookmark_data, access_status, is_paused,
+                    created_at, updated_at, last_scanned_at, last_scan_status,
+                    exclusion_patterns_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    path = excluded.path,
+                    display_name = excluded.display_name,
+                    bookmark_data = COALESCE(excluded.bookmark_data, scan_roots.bookmark_data),
+                    access_status = excluded.access_status,
+                    is_paused = excluded.is_paused,
+                    updated_at = excluded.updated_at,
+                    last_scanned_at = COALESCE(excluded.last_scanned_at, scan_roots.last_scanned_at),
+                    last_scan_status = COALESCE(excluded.last_scan_status, scan_roots.last_scan_status),
+                    exclusion_patterns_json = excluded.exclusion_patterns_json;
+                """
+        } else {
+            sql = """
+                INSERT INTO scan_roots (
+                    id, path, display_name, bookmark_data, access_status, is_paused,
+                    created_at, updated_at, last_scanned_at, last_scan_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    path = excluded.path,
+                    display_name = excluded.display_name,
+                    bookmark_data = COALESCE(excluded.bookmark_data, scan_roots.bookmark_data),
+                    access_status = excluded.access_status,
+                    is_paused = excluded.is_paused,
+                    updated_at = excluded.updated_at,
+                    last_scanned_at = COALESCE(excluded.last_scanned_at, scan_roots.last_scanned_at),
+                    last_scan_status = COALESCE(excluded.last_scan_status, scan_roots.last_scan_status);
+                """
+        }
+
+        let stmt = try conn.prepare(sql)
         try stmt.bind(root.id.uuidString, at: 1)
         try stmt.bind(root.path, at: 2)
         try stmt.bind(root.displayName, at: 3)
@@ -31,21 +60,21 @@ public enum ScanRootRepository {
         try stmt.bind(root.updatedAt, at: 8)
         try stmt.bind(root.lastScannedAt, at: 9)
         try stmt.bind(root.lastScanStatus, at: 10)
+        if hasExclusions {
+            try stmt.bind(exclusionsJSON, at: 11)
+        }
         try stmt.step()
     }
 
     public static func listAll(on conn: SQLiteConnection) throws -> [ScanRoot] {
+        let hasExclusions = try hasExclusionPatternsColumn(on: conn)
+        let columns = hasExclusions ? "\(baseColumns), exclusion_patterns_json" : baseColumns
         let stmt = try conn.prepare(
-            """
-            SELECT id, path, display_name, bookmark_data, access_status, is_paused,
-                   created_at, updated_at, last_scanned_at, last_scan_status
-            FROM scan_roots
-            ORDER BY created_at ASC, path ASC;
-            """
+            "SELECT \(columns) FROM scan_roots ORDER BY created_at ASC, path ASC;"
         )
         var roots: [ScanRoot] = []
         while try stmt.step() {
-            if let root = decodeRoot(from: stmt) {
+            if let root = decodeRoot(from: stmt, includesExclusions: hasExclusions) {
                 roots.append(root)
             }
         }
@@ -53,31 +82,42 @@ public enum ScanRootRepository {
     }
 
     public static func find(byID id: UUID, on conn: SQLiteConnection) throws -> ScanRoot? {
-        let stmt = try conn.prepare(
-            """
-            SELECT id, path, display_name, bookmark_data, access_status, is_paused,
-                   created_at, updated_at, last_scanned_at, last_scan_status
-            FROM scan_roots
-            WHERE id = ?;
-            """
-        )
+        let hasExclusions = try hasExclusionPatternsColumn(on: conn)
+        let columns = hasExclusions ? "\(baseColumns), exclusion_patterns_json" : baseColumns
+        let stmt = try conn.prepare("SELECT \(columns) FROM scan_roots WHERE id = ?;")
         try stmt.bind(id.uuidString, at: 1)
         guard try stmt.step() else { return nil }
-        return decodeRoot(from: stmt)
+        return decodeRoot(from: stmt, includesExclusions: hasExclusions)
     }
 
     public static func find(byPath path: String, on conn: SQLiteConnection) throws -> ScanRoot? {
-        let stmt = try conn.prepare(
-            """
-            SELECT id, path, display_name, bookmark_data, access_status, is_paused,
-                   created_at, updated_at, last_scanned_at, last_scan_status
-            FROM scan_roots
-            WHERE path = ?;
-            """
-        )
+        let hasExclusions = try hasExclusionPatternsColumn(on: conn)
+        let columns = hasExclusions ? "\(baseColumns), exclusion_patterns_json" : baseColumns
+        let stmt = try conn.prepare("SELECT \(columns) FROM scan_roots WHERE path = ?;")
         try stmt.bind(path, at: 1)
         guard try stmt.step() else { return nil }
-        return decodeRoot(from: stmt)
+        return decodeRoot(from: stmt, includesExclusions: hasExclusions)
+    }
+
+    public static func updateExclusionPatterns(
+        rootID: UUID,
+        patterns: [String],
+        updatedAt: Date = Date(),
+        on conn: SQLiteConnection
+    ) throws {
+        guard try hasExclusionPatternsColumn(on: conn) else { return }
+        let normalized = ScanRootExclusionMatcher.normalizePatterns(patterns)
+        let stmt = try conn.prepare(
+            """
+            UPDATE scan_roots
+            SET exclusion_patterns_json = ?, updated_at = ?
+            WHERE id = ?;
+            """
+        )
+        try stmt.bind(encodePatterns(normalized), at: 1)
+        try stmt.bind(updatedAt, at: 2)
+        try stmt.bind(rootID.uuidString, at: 3)
+        try stmt.step()
     }
 
     public static func updateScanCompletion(
@@ -112,7 +152,39 @@ public enum ScanRootRepository {
         try conn.scalarInt("SELECT COUNT(*) FROM scan_roots;")
     }
 
-    private static func decodeRoot(from stmt: SQLiteStatement) -> ScanRoot? {
+    private static func hasExclusionPatternsColumn(on conn: SQLiteConnection) throws -> Bool {
+        let stmt = try conn.prepare("PRAGMA table_info(scan_roots);")
+        while try stmt.step() {
+            if stmt.columnText(1) == "exclusion_patterns_json" {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func encodePatterns(_ patterns: [String]) -> String {
+        let normalized = ScanRootExclusionMatcher.normalizePatterns(patterns)
+        guard let data = try? JSONEncoder().encode(normalized),
+            let text = String(data: data, encoding: .utf8)
+        else {
+            return "[]"
+        }
+        return text
+    }
+
+    private static func decodePatterns(_ raw: String?) -> [String] {
+        guard let raw, let data = raw.data(using: .utf8),
+            let decoded = try? JSONDecoder().decode([String].self, from: data)
+        else {
+            return []
+        }
+        return ScanRootExclusionMatcher.normalizePatterns(decoded)
+    }
+
+    private static func decodeRoot(
+        from stmt: SQLiteStatement,
+        includesExclusions: Bool
+    ) -> ScanRoot? {
         guard
             let idText = stmt.columnText(0),
             let id = UUID(uuidString: idText),
@@ -126,6 +198,7 @@ public enum ScanRootRepository {
             return nil
         }
 
+        let patterns = includesExclusions ? decodePatterns(stmt.columnText(10)) : []
         return ScanRoot(
             id: id,
             path: path,
@@ -133,6 +206,7 @@ public enum ScanRootRepository {
             bookmarkData: stmt.columnData(3),
             accessStatus: accessStatus,
             isPaused: stmt.columnBool(5),
+            exclusionPatterns: patterns,
             createdAt: createdAt,
             updatedAt: updatedAt,
             lastScannedAt: stmt.columnDate(8),

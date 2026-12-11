@@ -119,6 +119,8 @@ public enum SutraCommandRunner {
               roots list [--json]               List user-selected folder locations
               roots add <path> [--json]         Register a folder location for indexing
               roots remove <id|path> [--json]   Remove a folder location and its index rows
+              roots exclude <id|path> [--add <glob>] [--remove <glob>] [--clear] [--json]
+                                                Inspect or edit per-root exclusion patterns
               scan [<path|id>] [--no-extract] [--json]
                                                 Discover, reconcile, and extract selected folder(s)
               search <query> [--type <t>] [--in all|filename|content|ocr] [--folder <name>] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--sort relevance|modified|size|name] [--limit <n>] [--json]

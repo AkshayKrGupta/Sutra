@@ -37,6 +37,7 @@ public struct FolderScanService: Sendable {
                     bookmarkData: resolvedBookmark ?? existing.bookmarkData,
                     accessStatus: .accessible,
                     isPaused: existing.isPaused,
+                    exclusionPatterns: existing.exclusionPatterns,
                     createdAt: existing.createdAt,
                     updatedAt: now,
                     lastScannedAt: existing.lastScannedAt,
@@ -158,7 +159,11 @@ public struct FolderScanService: Sendable {
             )
         ]
         let discoveryOptions =
-            options ?? DiscoveryOptions(excludedDirectoryPaths: excludedPaths)
+            options
+            ?? DiscoveryOptions(
+                excludedDirectoryPaths: excludedPaths,
+                exclusionPatterns: root.exclusionPatterns
+            )
 
         let discovery = DirectoryDiscoverer.discover(
             rootURL: rootURL,
@@ -168,13 +173,22 @@ public struct FolderScanService: Sendable {
         let existingFiles = try await database.read { conn in
             try IndexedFileRepository.listFiles(forRootID: root.id, on: conn)
         }
+        let excludedExistingIDs = existingFiles.compactMap { file in
+            ScanRootExclusionMatcher.isExcluded(
+                path: file.path,
+                underRootPath: root.path,
+                patterns: discoveryOptions.exclusionPatterns
+            ) ? file.id : nil
+        }
+        let excludedIDSet = Set(excludedExistingIDs)
+        let retainedExistingFiles = existingFiles.filter { !excludedIDSet.contains($0.id) }
 
         let now = Date()
         let plan = FileReconciler.reconcile(
             rootID: root.id,
             sessionID: sessionID,
             discovered: discovery.discoveredFiles,
-            existing: existingFiles,
+            existing: retainedExistingFiles,
             inaccessibleDirectories: discovery.inaccessibleDirectories,
             inaccessibleFiles: discovery.inaccessibleFiles,
             now: now
@@ -192,11 +206,17 @@ public struct FolderScanService: Sendable {
             addedCount: plan.addedCount,
             updatedCount: plan.updatedCount,
             movedCount: plan.movedCount,
-            deletedCount: plan.deletedCount,
+            deletedCount: plan.deletedCount + excludedExistingIDs.count,
             inaccessibleCount: plan.inaccessibleCount
         )
 
         try await database.write { conn in
+            if !excludedExistingIDs.isEmpty {
+                for excludedID in excludedExistingIDs {
+                    try SearchIndexRepository.removeFile(fileID: excludedID, on: conn)
+                }
+                try IndexedFileRepository.removeFiles(ids: excludedExistingIDs, on: conn)
+            }
             for summary in plan.upserts {
                 try IndexedFileRepository.upsert(summary.file, metadata: summary.metadata, on: conn)
                 try SearchIndexRepository.syncFile(fileID: summary.file.id, on: conn)
@@ -250,5 +270,89 @@ public struct FolderScanService: Sendable {
             sessions.append(session)
         }
         return sessions
+    }
+
+    /// Updates a scan root's exclusion patterns and prunes newly excluded entries from SQLite/FTS.
+    public func updateExclusionPatterns(
+        rootID: UUID,
+        patterns: [String]
+    ) async throws -> (root: ScanRoot, prunedCount: Int) {
+        let normalized = ScanRootExclusionMatcher.normalizePatterns(patterns)
+        let now = Date()
+        return try await database.write { conn in
+            guard let existing = try ScanRootRepository.find(byID: rootID, on: conn) else {
+                throw SutraError(code: .invalidInput, userMessage: "Scan root was not found.")
+            }
+            try ScanRootRepository.updateExclusionPatterns(
+                rootID: rootID,
+                patterns: normalized,
+                updatedAt: now,
+                on: conn
+            )
+            let files = try IndexedFileRepository.listFiles(forRootID: rootID, on: conn)
+            let excludedIDs = files.compactMap { file in
+                ScanRootExclusionMatcher.isExcluded(
+                    path: file.path,
+                    underRootPath: existing.path,
+                    patterns: normalized
+                ) ? file.id : nil
+            }
+            for fileID in excludedIDs {
+                try SearchIndexRepository.removeFile(fileID: fileID, on: conn)
+            }
+            if !excludedIDs.isEmpty {
+                try IndexedFileRepository.removeFiles(ids: excludedIDs, on: conn)
+            }
+            let updatedRoot = ScanRoot(
+                id: existing.id,
+                path: existing.path,
+                displayName: existing.displayName,
+                bookmarkData: existing.bookmarkData,
+                accessStatus: existing.accessStatus,
+                isPaused: existing.isPaused,
+                exclusionPatterns: normalized,
+                createdAt: existing.createdAt,
+                updatedAt: now,
+                lastScannedAt: existing.lastScannedAt,
+                lastScanStatus: existing.lastScanStatus
+            )
+            return (updatedRoot, excludedIDs.count)
+        }
+    }
+
+    /// Counts files or directories under `rootPath` that match the candidate exclusion patterns.
+    public static func previewExcludedPathCount(
+        rootPath: String,
+        patterns: [String],
+        fileManager: FileManager = .default
+    ) -> Int {
+        let normalized = ScanRootExclusionMatcher.normalizePatterns(patterns)
+        guard !normalized.isEmpty else { return 0 }
+        let rootURL = URL(fileURLWithPath: rootPath, isDirectory: true)
+        let canonicalRoot = SutraStoragePaths.normalizedPath(for: rootURL, resolvingSymlinks: true)
+        guard
+            let enumerator = fileManager.enumerator(
+                at: URL(fileURLWithPath: canonicalRoot, isDirectory: true),
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            )
+        else {
+            return 0
+        }
+        var excludedCount = 0
+        while let itemURL = enumerator.nextObject() as? URL {
+            let itemPath = SutraStoragePaths.normalizedPath(for: itemURL, resolvingSymlinks: false)
+            if ScanRootExclusionMatcher.isExcluded(
+                path: itemPath,
+                underRootPath: canonicalRoot,
+                patterns: normalized
+            ) {
+                excludedCount += 1
+                if (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    enumerator.skipDescendants()
+                }
+            }
+        }
+        return excludedCount
     }
 }

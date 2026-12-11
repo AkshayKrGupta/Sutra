@@ -616,5 +616,26 @@ struct SutraCLITests {
             storagePaths: paths
         )
         #expect(deleteCol.exitCode == .success)
+
+        // Roots exclusion patterns list, add, remove, clear
+        let excludeAdd = await SutraCommandRunner.run(
+            arguments: [
+                "sutra", "roots", "exclude", docs.path(percentEncoded: false), "--add", "*.draft",
+                "--json",
+            ],
+            storagePaths: paths
+        )
+        #expect(excludeAdd.exitCode == .success)
+        #expect(excludeAdd.stdout.contains("*.draft"))
+
+        let excludeRemove = await SutraCommandRunner.run(
+            arguments: [
+                "sutra", "roots", "exclude", docs.path(percentEncoded: false), "--remove",
+                "*.draft",
+            ],
+            storagePaths: paths
+        )
+        #expect(excludeRemove.exitCode == .success)
+        #expect(!excludeRemove.stdout.contains("*.draft"))
     }
 }

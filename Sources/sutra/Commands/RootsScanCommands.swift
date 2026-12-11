@@ -24,7 +24,7 @@ enum RootsScanCommands {
         guard let subcommand = arguments.first else {
             return CLIRunResult(
                 exitCode: .invalidArguments,
-                stderr: "Usage: sutra roots <list|add|remove> ...\n"
+                stderr: "Usage: sutra roots <list|add|remove|exclude> ...\n"
             )
         }
         let rest = Array(arguments.dropFirst())
@@ -41,6 +41,9 @@ enum RootsScanCommands {
         case "remove":
             return await handleRootsRemove(
                 positional: positional, wantsJSON: wantsJSON, context: context)
+        case "exclude":
+            return await RootExclusionsCommands.handleRootsExclude(
+                arguments: rest, wantsJSON: wantsJSON, context: context)
         default:
             return CLIRunResult(
                 exitCode: .invalidArguments,

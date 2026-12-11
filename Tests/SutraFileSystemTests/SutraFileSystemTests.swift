@@ -245,4 +245,48 @@ struct SutraFileSystemTests {
         }
         #expect(reloaded?.status == .trashed)
     }
+
+    @Test("Exclusion patterns skip node_modules/globs during scan and prune newly excluded files")
+    func exclusionRulesDiscoveryAndPruning() async throws {
+        let (workspace, storagePaths) = try makeSandbox()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let rootDir = workspace.appending(path: "UserFolder", directoryHint: .isDirectory)
+        let nodeModules = rootDir.appending(path: "node_modules/pkg", directoryHint: .isDirectory)
+        let docsDir = rootDir.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: nodeModules, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: docsDir, withIntermediateDirectories: true)
+
+        try Data("package index".utf8).write(to: nodeModules.appending(path: "index.js"))
+        try Data("scratch".utf8).write(to: rootDir.appending(path: "draft.tmp"))
+        try Data("keep me".utf8).write(to: docsDir.appending(path: "keep.txt"))
+        try Data("debug log".utf8).write(to: docsDir.appending(path: "trace.log"))
+
+        let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readWrite)
+        let service = FolderScanService(database: db, storagePaths: storagePaths)
+        let root = try await service.addRoot(at: rootDir)
+
+        // Default exclusions skip node_modules and *.tmp during initial discovery.
+        let scan1 = try await service.scanRoot(id: root.id)
+        #expect(scan1.discoveredCount == 2)
+
+        let preview = FolderScanService.previewExcludedPathCount(
+            rootPath: root.path,
+            patterns: root.exclusionPatterns + ["*.log"]
+        )
+        #expect(preview >= 3)
+
+        // Updating exclusions prunes trace.log immediately from files & FTS.
+        let update = try await service.updateExclusionPatterns(
+            rootID: root.id,
+            patterns: root.exclusionPatterns + ["*.log"]
+        )
+        #expect(update.prunedCount == 1)
+        #expect(update.root.exclusionPatterns.contains("*.log"))
+
+        let remaining = try await db.read { conn in
+            try IndexedFileRepository.listFiles(forRootID: root.id, on: conn)
+        }
+        #expect(remaining.map(\.filename) == ["keep.txt"])
+    }
 }
