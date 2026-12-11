@@ -87,7 +87,13 @@ let package = Package(
         ),
         .target(
             name: "SutraIntelligence",
-            dependencies: ["SutraCore", "SutraPersistence", "SutraConfiguration", "SutraSimilarity"],
+            dependencies: [
+                "SutraCore",
+                "SutraPersistence",
+                "SutraConfiguration",
+                "SutraSimilarity",
+                "SutraSearch",
+            ],
             path: "Packages/SutraIntelligence"
         ),
         .target(
@@ -247,6 +253,7 @@ let package = Package(
                 "SutraPersistence",
                 "SutraFileSystem",
                 "SutraConfiguration",
+                "SutraSearch",
             ],
             path: "Tests/SutraIntelligenceTests"
         ),

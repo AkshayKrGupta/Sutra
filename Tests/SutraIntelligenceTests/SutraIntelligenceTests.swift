@@ -50,4 +50,25 @@ struct SutraIntelligenceTests {
         #expect(FileManager.default.fileExists(atPath: dataURL.path(percentEncoded: false)))
         #expect(FileManager.default.fileExists(atPath: shotURL.path(percentEncoded: false)))
     }
+
+    @Test("SearchQueryInterpreter translates natural-language queries into validated SearchQuery")
+    func naturalLanguageQueryInterpretation() async throws {
+        let interpreter = SearchQueryInterpreter()
+        let fixedNow = Date(timeIntervalSince1970: 1_772_323_200)  // 2026-03-01T00:00:00Z
+        let result = try await interpreter.interpret(
+            "Find invoice PDFs from Downloads larger than 5 MB last month",
+            preferences: SutraPreferences(isOnDeviceAIEnabled: false),
+            knownRoots: ["Downloads", "Documents"],
+            now: fixedNow
+        )
+
+        #expect(!result.usedAppleFoundationModels)
+        #expect(result.parsedQuery.typeFilter == "pdf")
+        #expect(result.parsedQuery.folderFilter == "Downloads")
+        #expect(result.parsedQuery.sizeFilter?.bytes == 5_000_000)
+        #expect(result.parsedQuery.afterDate != nil)
+        #expect(result.parsedQuery.terms == ["invoice"])
+        #expect(result.translatedQueryString.contains("type:pdf"))
+        #expect(result.translatedQueryString.contains("in:Downloads"))
+    }
 }
