@@ -282,7 +282,141 @@ struct SutraExtractionTests {
         #expect(outcome == .unsupported)
     }
 
+    @Test("Apple iWork, EML, and non-recursive ZIP/TAR/GZ TOC extractors succeed cleanly")
+    func m10RicherFormatExtractors() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let coordinator = ExtractionCoordinator()
+
+        // 1. Apple Pages archive containing XML & binary .iwa text runs
+        let pagesData = try makeMinimalZip(entries: [
+            (
+                name: "index.xml",
+                data: Data("<sl:document><p>Quarterly Board Memo</p></sl:document>".utf8),
+                compress: true
+            ),
+            (
+                name: "Index/Document.iwa",
+                data: Data([0x00, 0x0A, 0x00, 0x00]) + Data("Revenue forecast 2026".utf8),
+                compress: true
+            ),
+        ])
+        let pagesURL = dir.appending(path: "memo.pages")
+        try pagesData.write(to: pagesURL)
+        let pagesOutcome = try await coordinator.extract(
+            from: makeIndexedFile(url: pagesURL, uti: "com.apple.iwork.pages.sffpages")
+        )
+        guard case .extracted(let pagesContent) = pagesOutcome else {
+            Issue.record("Expected iWork extraction")
+            return
+        }
+        #expect(pagesContent.pages.first?.sourceKind == .iwork)
+        #expect(pagesContent.fullText.contains("Quarterly Board Memo"))
+        #expect(pagesContent.fullText.contains("Revenue forecast 2026"))
+
+        // 2. RFC 5322 .eml with multipart HTML body
+        let emlBody = """
+            Subject: Contract Renewal\r
+            From: alice@example.com\r
+            To: bob@example.com\r
+            Date: Fri, 11 Dec 2026 10:00:00 +0000\r
+            Content-Type: multipart/alternative; boundary="sutra-boundary"\r
+            \r
+            --sutra-boundary\r
+            Content-Type: text/html; charset=utf-8\r
+            \r
+            <p>Please review the <strong>signed renewal</strong> terms.</p>\r
+            --sutra-boundary--\r
+            """
+        let emlURL = dir.appending(path: "renewal.eml")
+        try Data(emlBody.utf8).write(to: emlURL)
+        let emlOutcome = try await coordinator.extract(
+            from: makeIndexedFile(url: emlURL, uti: UTType.emailMessage.identifier)
+        )
+        guard case .extracted(let emlContent) = emlOutcome else {
+            Issue.record("Expected EML extraction")
+            return
+        }
+        #expect(emlContent.pages.first?.sourceKind == .email)
+        #expect(emlContent.fullText.contains("Subject: Contract Renewal"))
+        #expect(emlContent.fullText.contains("From: alice@example.com"))
+        #expect(emlContent.fullText.contains("signed renewal"))
+
+        // 3. ZIP, TAR, and GZ archive TOC without disk extraction
+        let zipData = try makeMinimalZip(entries: [
+            (name: "src/main.swift", data: Data("print(1)".utf8), compress: true),
+            (name: "nested/inner.zip", data: Data("nested".utf8), compress: false),
+        ])
+        let zipURL = dir.appending(path: "bundle.zip")
+        try zipData.write(to: zipURL)
+        let zipOutcome = try await coordinator.extract(
+            from: makeIndexedFile(url: zipURL, uti: UTType.zip.identifier)
+        )
+        guard case .extracted(let zipContent) = zipOutcome else {
+            Issue.record("Expected ZIP TOC extraction")
+            return
+        }
+        #expect(zipContent.pages.first?.sourceKind == .archiveTOC)
+        #expect(zipContent.fullText.contains("src/main.swift (8 bytes)"))
+        #expect(zipContent.fullText.contains("nested/inner.zip"))
+
+        let tarData = makeMinimalTar(entryName: "docs/readme.md", payload: Data("Hello TAR".utf8))
+        let tarURL = dir.appending(path: "archive.tar")
+        try tarData.write(to: tarURL)
+        let tarOutcome = try await coordinator.extract(
+            from: makeIndexedFile(url: tarURL, uti: "public.tar-archive")
+        )
+        guard case .extracted(let tarContent) = tarOutcome else {
+            Issue.record("Expected TAR TOC extraction")
+            return
+        }
+        #expect(tarContent.pages.first?.sourceKind == .archiveTOC)
+        #expect(tarContent.fullText.contains("docs/readme.md (9 bytes)"))
+
+        let gzData = makeMinimalGzip(originalFilename: "report.csv", uncompressedSize: 512)
+        let gzURL = dir.appending(path: "report.csv.gz")
+        try gzData.write(to: gzURL)
+        let gzOutcome = try await coordinator.extract(
+            from: makeIndexedFile(url: gzURL, uti: UTType.gzip.identifier)
+        )
+        guard case .extracted(let gzContent) = gzOutcome else {
+            Issue.record("Expected GZ TOC extraction")
+            return
+        }
+        #expect(gzContent.pages.first?.sourceKind == .archiveTOC)
+        #expect(gzContent.fullText.contains("Original filename: report.csv"))
+        #expect(gzContent.fullText.contains("512 bytes"))
+    }
+
     // MARK: - Test Fixtures
+
+    private func makeMinimalTar(entryName: String, payload: Data) -> Data {
+        var header = [UInt8](repeating: 0, count: 512)
+        let nameBytes = Array(entryName.utf8.prefix(100))
+        header.replaceSubrange(0..<nameBytes.count, with: nameBytes)
+        let octalSize = String(format: "%011o", payload.count)
+        let sizeBytes = Array(octalSize.utf8)
+        header.replaceSubrange(124..<(124 + sizeBytes.count), with: sizeBytes)
+        header[156] = UInt8(ascii: "0")
+
+        var tar = Data(header)
+        tar.append(payload)
+        let pad = (512 - (payload.count % 512)) % 512
+        if pad > 0 { tar.append(Data(repeating: 0, count: pad)) }
+        tar.append(Data(repeating: 0, count: 1024))
+        return tar
+    }
+
+    private func makeMinimalGzip(originalFilename: String, uncompressedSize: UInt32) -> Data {
+        var gz = Data([0x1F, 0x8B, 0x08, 0x08, 0, 0, 0, 0, 0, 0x03])
+        gz.append(Data(originalFilename.utf8))
+        gz.append(0x00)
+        gz.append(contentsOf: [0x03, 0x00])  // minimal empty deflate block
+        gz.appendUInt32(0)
+        gz.appendUInt32(uncompressedSize)
+        return gz
+    }
 
     private func writeHybridPDF(
         to url: URL,

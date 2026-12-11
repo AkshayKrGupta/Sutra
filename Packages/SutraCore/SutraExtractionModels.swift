@@ -12,6 +12,9 @@ public enum ExtractedSourceKind: String, Sendable, Codable, Equatable {
     case docx
     case xlsx
     case pptx
+    case iwork
+    case email
+    case archiveTOC
     case ocrImage
     case ocrPDFPage
 }

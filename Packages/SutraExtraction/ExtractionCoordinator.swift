@@ -27,11 +27,30 @@ public struct ExtractionCoordinator: Sendable {
             "xml": .xml,
             "html": .html,
             "htm": .html,
+            "eml": .emailMessage,
+            "zip": .zip,
+            "gz": .gzip,
+            "tgz": .gzip,
         ]
         if let md = UTType("net.daringfireball.markdown") {
             table["md"] = md
             table["markdown"] = md
         }
+        table["tar"] =
+            UTType("public.tar-archive")
+            ?? UTType(importedAs: "public.tar-archive", conformingTo: .archive)
+        table["pages"] =
+            UTType("com.apple.iwork.pages.sffpages")
+            ?? UTType("com.apple.iwork.pages.pages")
+            ?? UTType(importedAs: "com.apple.iwork.pages.sffpages", conformingTo: .zip)
+        table["numbers"] =
+            UTType("com.apple.iwork.numbers.sffnumbers")
+            ?? UTType("com.apple.iwork.numbers.numbers")
+            ?? UTType(importedAs: "com.apple.iwork.numbers.sffnumbers", conformingTo: .zip)
+        table["key"] =
+            UTType("com.apple.iwork.keynote.sffkey")
+            ?? UTType("com.apple.iwork.keynote.key")
+            ?? UTType(importedAs: "com.apple.iwork.keynote.sffkey", conformingTo: .zip)
         table["docx"] =
             UTType("org.openxmlformats.wordprocessingml.document")
             ?? UTType(
@@ -57,9 +76,12 @@ public struct ExtractionCoordinator: Sendable {
         self.extractors = [
             RTFTextExtractor(),
             StructuredTextExtractor(),
+            EmailDocumentExtractor(),
             PlainTextExtractor(),
             PDFTextExtractor(visionOCR: visionOCR),
             OfficeDocumentExtractor(),
+            IWorkDocumentExtractor(),
+            ArchiveTOCExtractor(),
             ImageOCRExtractor(visionOCR: visionOCR),
         ]
     }
