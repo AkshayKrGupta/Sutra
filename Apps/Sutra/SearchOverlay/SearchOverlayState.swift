@@ -11,9 +11,9 @@ enum OverlaySearchMode: Equatable, Sendable {
     case reservedAskMode
 }
 
-/// Built-in commands surfaced when typing `>` in the floating overlay.
+/// Built-in and dynamic commands surfaced when typing `>` in the floating overlay.
 struct OverlayCommandItem: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable {
+    enum Kind: Hashable, Sendable {
         case openMainWindow
         case openFullSearch
         case openLocations
@@ -23,7 +23,12 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
         case openSettings
         case toggleAppearance
         case scanAllLocations
+        case scanRoot(UUID)
         case retryFailedJobs
+        case pauseIndexing
+        case resumeIndexing
+        case lockApp
+        case copyDatabasePath
     }
 
     let kind: Kind
@@ -32,7 +37,12 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
     let symbolName: String
     let keywords: [String]
 
-    var id: String { kind.rawValue }
+    var id: String {
+        switch kind {
+        case .scanRoot(let id): "scanRoot-\(id.uuidString)"
+        default: "\(kind)"
+        }
+    }
 
     static let allCommands: [OverlayCommandItem] = [
         OverlayCommandItem(
@@ -48,6 +58,27 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
             subtitle: "Discover changed files and run pending extraction",
             symbolName: "arrow.clockwise",
             keywords: ["scan", "refresh", "index", "folders"]
+        ),
+        OverlayCommandItem(
+            kind: .pauseIndexing,
+            title: "Pause Indexing",
+            subtitle: "Pause background extraction and scheduled scans",
+            symbolName: "pause.circle",
+            keywords: ["pause", "indexing", "battery", "quiet"]
+        ),
+        OverlayCommandItem(
+            kind: .resumeIndexing,
+            title: "Resume Indexing",
+            subtitle: "Resume background extraction and scheduled scans",
+            symbolName: "play.circle",
+            keywords: ["resume", "indexing", "start"]
+        ),
+        OverlayCommandItem(
+            kind: .lockApp,
+            title: "Lock Sutra",
+            subtitle: "Lock Sutra behind Touch ID / macOS authentication",
+            symbolName: "lock",
+            keywords: ["lock", "security", "privacy", "touchid"]
         ),
         OverlayCommandItem(
             kind: .openLocations,
@@ -97,6 +128,13 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
             subtitle: "Cycle between System, Light, and Dark modes",
             symbolName: "circle.lefthalf.filled",
             keywords: ["appearance", "theme", "light", "dark", "mode"]
+        ),
+        OverlayCommandItem(
+            kind: .copyDatabasePath,
+            title: "Copy Database Path",
+            subtitle: "Copy Sutra's local SQLite index file path to the clipboard",
+            symbolName: "doc.on.clipboard",
+            keywords: ["database", "sqlite", "path", "copy", "debug"]
         ),
         OverlayCommandItem(
             kind: .openMainWindow,
@@ -161,6 +199,10 @@ final class SearchOverlayState {
     var selectedCommandIndex: Int = 0
     var selectedActionIndex: Int = 0
     var isActionPalettePresented: Bool = false
+    var isInspectorPresented: Bool = false
+    var selectedInspection: FileInspectionDetail?
+    var operatorChips: [OperatorChipItem] = OperatorChipItem.buildChips(includeCommandChip: true)
+    var availableCommands: [OverlayCommandItem] = OverlayCommandItem.allCommands
     var isSearching: Bool = false
     var errorMessage: String?
     var hasInitializedIndex: Bool = true
@@ -168,12 +210,8 @@ final class SearchOverlayState {
 
     var mode: OverlaySearchMode {
         let trimmed = queryText.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasPrefix(">") {
-            return .commandMode
-        }
-        if trimmed.hasPrefix("?") {
-            return .reservedAskMode
-        }
+        if trimmed.hasPrefix(">") { return .commandMode }
+        if trimmed.hasPrefix("?") { return .reservedAskMode }
         return .fileSearch
     }
 
@@ -185,10 +223,8 @@ final class SearchOverlayState {
         guard mode == .commandMode else { return [] }
         let needle = String(trimmedQuery.dropFirst()).trimmingCharacters(in: .whitespaces)
             .lowercased()
-        guard !needle.isEmpty else {
-            return OverlayCommandItem.allCommands
-        }
-        return OverlayCommandItem.allCommands.filter { command in
+        guard !needle.isEmpty else { return availableCommands }
+        return availableCommands.filter { command in
             command.title.lowercased().contains(needle)
                 || command.subtitle.lowercased().contains(needle)
                 || command.keywords.contains(where: { $0.contains(needle) })
@@ -196,9 +232,7 @@ final class SearchOverlayState {
     }
 
     var selectedResult: SearchResult? {
-        guard mode == .fileSearch, results.indices.contains(selectedResultIndex) else {
-            return nil
-        }
+        guard mode == .fileSearch, results.indices.contains(selectedResultIndex) else { return nil }
         return results[selectedResultIndex]
     }
 
@@ -216,12 +250,9 @@ final class SearchOverlayState {
             return
         }
         switch mode {
-        case .fileSearch:
-            selectedResultIndex = max(0, selectedResultIndex - 1)
-        case .commandMode:
-            selectedCommandIndex = max(0, selectedCommandIndex - 1)
-        case .reservedAskMode:
-            break
+        case .fileSearch: selectedResultIndex = max(0, selectedResultIndex - 1)
+        case .commandMode: selectedCommandIndex = max(0, selectedCommandIndex - 1)
+        case .reservedAskMode: break
         }
     }
 
@@ -238,15 +269,100 @@ final class SearchOverlayState {
             let commands = filteredCommands
             guard !commands.isEmpty else { return }
             selectedCommandIndex = min(commands.count - 1, selectedCommandIndex + 1)
-        case .reservedAskMode:
-            break
+        case .reservedAskMode: break
         }
     }
 
     func resetTransientUI() {
         isActionPalettePresented = false
+        isInspectorPresented = false
+        selectedInspection = nil
         selectedActionIndex = 0
         statusNotice = nil
+    }
+
+    func refreshDynamicMetadata(
+        storagePaths: SutraStoragePaths,
+        isIndexingPaused: Bool,
+        isAppLockEnabled: Bool
+    ) {
+        var baseCommands = OverlayCommandItem.allCommands.filter { command in
+            switch command.kind {
+            case .pauseIndexing: !isIndexingPaused
+            case .resumeIndexing: isIndexingPaused
+            case .lockApp: isAppLockEnabled
+            default: true
+            }
+        }
+
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: dbPath),
+            let db = try? SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+        else {
+            availableCommands = baseCommands
+            operatorChips = OperatorChipItem.buildChips(includeCommandChip: true)
+            return
+        }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let meta = try? await db.read({ conn in
+                (
+                    try ScanRootRepository.listAll(on: conn),
+                    try SearchIndexRepository.listAllTagsWithCounts(limit: 12, on: conn),
+                    try SearchIndexRepository.topFileExtensions(limit: 6, on: conn)
+                )
+            }) {
+                self.operatorChips = OperatorChipItem.buildChips(
+                    roots: meta.0,
+                    tags: meta.1,
+                    extensions: meta.2,
+                    includeCommandChip: true
+                )
+                let rootScanCommands = meta.0.map { root in
+                    OverlayCommandItem(
+                        kind: .scanRoot(root.id),
+                        title: "Scan \(root.displayName)",
+                        subtitle: root.path,
+                        symbolName: "folder.badge.questionmark",
+                        keywords: ["scan", root.displayName.lowercased()]
+                    )
+                }
+                baseCommands.insert(contentsOf: rootScanCommands, at: min(2, baseCommands.count))
+                self.availableCommands = baseCommands
+            }
+        }
+    }
+
+    func loadSelectedInspection(storagePaths: SutraStoragePaths) async {
+        guard isInspectorPresented, let hit = selectedResult else {
+            selectedInspection = nil
+            return
+        }
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: dbPath),
+            let db = try? SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+        else {
+            selectedInspection = nil
+            return
+        }
+        selectedInspection = try? await db.read { conn in
+            let content = try FileContentRepository.find(fileID: hit.file.id, on: conn)
+            let pages = try FileContentRepository.listPages(fileID: hit.file.id, on: conn)
+            let tags = try SearchIndexRepository.listTagRecords(fileID: hit.file.id, on: conn)
+            let insight = try FileInsightRepository.find(
+                fileID: hit.file.id,
+                matchingRevision: hit.file.identity.revisionToken,
+                on: conn
+            )
+            return FileInspectionDetail(
+                summary: IndexedFileSummary(file: hit.file, metadata: hit.metadata),
+                content: content,
+                pages: pages,
+                tags: tags,
+                insight: insight
+            )
+        }
     }
 
     func performSearch(storagePaths: SutraStoragePaths) async {
@@ -254,6 +370,7 @@ final class SearchOverlayState {
         guard mode == .fileSearch else {
             results = []
             totalMatchedCount = 0
+            selectedInspection = nil
             errorMessage = nil
             selectedCommandIndex = 0
             return
@@ -264,6 +381,7 @@ final class SearchOverlayState {
             results = []
             totalMatchedCount = 0
             durationMilliseconds = 0
+            selectedInspection = nil
             errorMessage = nil
             selectedResultIndex = 0
             return
@@ -274,6 +392,7 @@ final class SearchOverlayState {
             hasInitializedIndex = false
             results = []
             totalMatchedCount = 0
+            selectedInspection = nil
             errorMessage = nil
             return
         }
@@ -283,27 +402,25 @@ final class SearchOverlayState {
         defer { isSearching = false }
 
         do {
-            let db = try SutraDatabase(
-                databaseURL: storagePaths.databaseFileURL,
-                mode: .readOnly
-            )
-            let response = try await SearchService().search(
-                rawQuery: trimmed,
-                limit: 20,
-                in: db
-            )
+            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+            let response = try await SearchService().search(rawQuery: trimmed, limit: 20, in: db)
             results = response.results
             totalMatchedCount = response.totalMatchedCount
             durationMilliseconds = response.durationMilliseconds
             errorMessage = nil
             selectedResultIndex = results.isEmpty ? 0 : min(selectedResultIndex, results.count - 1)
+            if isInspectorPresented {
+                await loadSelectedInspection(storagePaths: storagePaths)
+            }
         } catch let error as SutraError {
             results = []
             totalMatchedCount = 0
+            selectedInspection = nil
             errorMessage = error.userMessage
         } catch {
             results = []
             totalMatchedCount = 0
+            selectedInspection = nil
             errorMessage = "Unable to search local index."
         }
     }

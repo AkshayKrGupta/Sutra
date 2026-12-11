@@ -55,6 +55,11 @@ final class SearchOverlayController {
             return
         }
         state.resetTransientUI()
+        state.refreshDynamicMetadata(
+            storagePaths: store?.storagePaths ?? .standard(),
+            isIndexingPaused: store?.preferences.isIndexingPaused ?? false,
+            isAppLockEnabled: store?.preferences.isAppLockEnabled ?? false
+        )
         let panel = ensurePanel()
         focusRequestToken += 1
         refreshPanelContent()
@@ -118,6 +123,7 @@ final class SearchOverlayController {
         }
 
         startQueryObservation()
+        startSelectionObservation()
         return created
     }
 
@@ -153,11 +159,32 @@ final class SearchOverlayController {
     private func startQueryObservation() {
         withObservationTracking {
             _ = state.queryText
-            _ = state.selectedResultIndex
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.scheduleSearchUpdate()
                 self?.startQueryObservation()
+            }
+        }
+    }
+
+    private func startSelectionObservation() {
+        withObservationTracking {
+            _ = state.selectedResultIndex
+            _ = state.isInspectorPresented
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleSelectionOrInspectorChange()
+                self?.startSelectionObservation()
+            }
+        }
+    }
+
+    private func handleSelectionOrInspectorChange() {
+        quickLookService.updatePreviewIfVisible(forPath: state.selectedResult?.file.path)
+        let storagePaths = store?.storagePaths ?? .standard()
+        if state.isInspectorPresented {
+            Task { @MainActor [weak self] in
+                await self?.state.loadSelectedInspection(storagePaths: storagePaths)
             }
         }
     }
@@ -260,11 +287,34 @@ final class SearchOverlayController {
             Task { @MainActor in
                 await store.scanAllRoots()
             }
+        case .scanRoot(let rootID):
+            dismiss()
+            Task { @MainActor in
+                await store.scanRoot(id: rootID)
+            }
         case .retryFailedJobs:
             dismiss()
             Task { @MainActor in
                 await store.retryFailedJobs()
             }
+        case .pauseIndexing:
+            dismiss()
+            Task { @MainActor in
+                await store.setIndexingPaused(true)
+            }
+        case .resumeIndexing:
+            dismiss()
+            Task { @MainActor in
+                await store.setIndexingPaused(false)
+            }
+        case .lockApp:
+            dismiss()
+            store.lockApp()
+            bringMainWindowToFront()
+        case .copyDatabasePath:
+            let dbPath = store.storagePaths.databaseFileURL.path(percentEncoded: false)
+            store.copyPathToClipboard(dbPath)
+            state.statusNotice = "Copied local database path"
         }
     }
 

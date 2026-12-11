@@ -613,4 +613,63 @@ struct SutraAppTests {
         await store.deleteSmartCollection(id: saved.id)
         #expect(!store.smartCollections.contains(where: { $0.id == saved.id }))
     }
+
+    @Test("SearchOverlayState v2 supports inline inspection, dynamic chips, and expanded commands")
+    @MainActor
+    func searchOverlayV2StateTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraOverlayV2-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Notes", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("quarterly budget receipt for macbook".utf8)
+            .write(to: folder.appending(path: "budget.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: BackgroundHelperController(
+                client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable")
+            )
+        )
+        await store.addAndScanFolder(at: folder)
+        if let fileID = store.files.first?.id {
+            await store.addTag("receipt", toFileIDs: [fileID])
+        }
+
+        let overlay = SearchOverlayState()
+        overlay.refreshDynamicMetadata(
+            storagePaths: storage,
+            isIndexingPaused: false,
+            isAppLockEnabled: true
+        )
+        try await Task.sleep(for: .milliseconds(120))
+
+        #expect(overlay.operatorChips.contains(where: { $0.label == "in:Notes" }))
+        #expect(overlay.operatorChips.contains(where: { $0.label == "tag:receipt" }))
+
+        overlay.queryText = ">pause"
+        #expect(overlay.filteredCommands.contains(where: { $0.kind == .pauseIndexing }))
+        overlay.queryText = ">lock"
+        #expect(overlay.filteredCommands.contains(where: { $0.kind == .lockApp }))
+        overlay.queryText = ">scan notes"
+        #expect(
+            overlay.filteredCommands.contains(where: {
+                if case .scanRoot = $0.kind { return true }
+                return false
+            })
+        )
+
+        overlay.queryText = "budget"
+        overlay.isInspectorPresented = true
+        await overlay.performSearch(storagePaths: storage)
+        #expect(overlay.results.count == 1)
+        #expect(overlay.selectedInspection?.tags.map(\.tag) == ["receipt"])
+        #expect(overlay.selectedInspection?.pages.isEmpty == false)
+    }
 }

@@ -1,5 +1,7 @@
+import AppKit
 import SutraConfiguration
 import SutraCore
+import SutraSearch
 import SwiftUI
 
 /// Live, keyboard-first search, command, and quick-action UI hosted inside `SearchOverlayController`.
@@ -20,6 +22,15 @@ struct SearchOverlayView: View {
         case resultsList
     }
 
+    private var overlayWidth: CGFloat {
+        (state.isInspectorPresented && state.mode == .fileSearch && state.selectedResult != nil)
+            ? 920 : 680
+    }
+
+    private var highlightTerms: [String] {
+        (try? SearchQueryParser.parse(state.trimmedQuery).terms) ?? []
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             searchInputBar
@@ -27,7 +38,7 @@ struct SearchOverlayView: View {
             bodyContent
             footerBar
         }
-        .frame(width: 680)
+        .frame(width: overlayWidth)
         .background(.ultraThickMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -67,7 +78,7 @@ struct SearchOverlayView: View {
         .onKeyPress(keys: [.return]) { press in
             handleReturnKey(modifiers: press.modifiers)
         }
-        .onKeyPress(characters: CharacterSet(charactersIn: "kKyYcC")) { press in
+        .onKeyPress(characters: CharacterSet(charactersIn: "kKyYcCiI")) { press in
             handleCharacterShortcut(press)
         }
         .onKeyPress(.space) {
@@ -144,15 +155,27 @@ struct SearchOverlayView: View {
             }
             .padding(16)
         } else if state.isActionPalettePresented, let result = state.selectedResult {
-            actionPaletteList(for: result)
+            SearchOverlayActionPaletteView(
+                result: result,
+                selectedActionIndex: state.selectedActionIndex,
+                onBack: { state.isActionPalettePresented = false },
+                onSelectAction: { action in
+                    state.isActionPalettePresented = false
+                    onAction(action, result)
+                }
+            )
         } else {
             switch state.mode {
             case .fileSearch:
                 fileSearchBody
             case .commandMode:
-                commandModeBody
+                SearchOverlayCommandModeView(
+                    commands: state.filteredCommands,
+                    selectedCommandIndex: $state.selectedCommandIndex,
+                    onExecuteCommand: onExecuteCommand
+                )
             case .reservedAskMode:
-                reservedAskModeBody
+                SearchOverlayAskModeView()
             }
         }
     }
@@ -170,7 +193,8 @@ struct SearchOverlayView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                SutraOperatorChipRow(includeCommandChip: true) { insertion in
+                SutraOperatorChipRow(chips: state.operatorChips, includeCommandChip: true) {
+                    insertion in
                     state.queryText = insertion
                     focusedRegion = .searchField
                 }
@@ -205,173 +229,71 @@ struct SearchOverlayView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
         } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(Array(state.results.enumerated()), id: \.element.id) { index, hit in
-                            let isSelected = index == state.selectedResultIndex
-                            HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(isSelected ? SutraTheme.copperAccent : Color.clear)
-                                    .frame(width: 3)
-                                    .padding(.vertical, 3)
-
-                                FileResultRow(
-                                    file: hit.file,
-                                    snippet: hit.snippet,
-                                    matchBadge: SearchMatchFormatting.matchBadgeText(for: hit),
-                                    symbolName: SearchMatchFormatting.fileSymbolName(for: hit.file)
-                                )
-                            }
-                            .padding(.leading, 4)
-                            .padding(.trailing, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(
-                                        isSelected
-                                            ? SutraTheme.copperAccent.opacity(0.14)
-                                            : Color.clear
-                                    )
-                            )
-                            .contentShape(Rectangle())
-                            .id(hit.id)
-                            .onTapGesture(count: 2) {
-                                state.selectedResultIndex = index
-                                onAction(.open, hit)
-                            }
-                            .onTapGesture {
-                                state.selectedResultIndex = index
-                                focusedRegion = .resultsList
+            HStack(alignment: .top, spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(Array(state.results.enumerated()), id: \.element.id) {
+                                index, hit in
+                                overlayResultRow(index: index, hit: hit)
                             }
                         }
+                        .padding(10)
                     }
-                    .padding(10)
+                    .frame(maxHeight: 340)
+                    .focused($focusedRegion, equals: .resultsList)
+                    .focusable()
+                    .focusEffectDisabled()
+                    .onChange(of: state.selectedResultIndex) {
+                        if let target = state.selectedResult {
+                            proxy.scrollTo(target.id, anchor: .center)
+                        }
+                    }
                 }
-                .frame(maxHeight: 340)
-                .focused($focusedRegion, equals: .resultsList)
-                .focusable()
-                .focusEffectDisabled()
-                .onChange(of: state.selectedResultIndex) {
-                    if let target = state.selectedResult {
-                        proxy.scrollTo(target.id, anchor: .center)
-                    }
+
+                if state.isInspectorPresented, let selected = state.selectedResult {
+                    Divider()
+                    SearchOverlayPreviewPane(
+                        result: selected,
+                        inspection: state.selectedInspection,
+                        highlightTerms: highlightTerms
+                    )
                 }
             }
         }
     }
 
-    @ViewBuilder
-    private var commandModeBody: some View {
-        let commands = state.filteredCommands
-        if commands.isEmpty {
-            Text("No matching commands.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(Array(commands.enumerated()), id: \.element.id) { index, command in
-                        let isSelected = index == state.selectedCommandIndex
-                        HStack(spacing: 10) {
-                            Image(systemName: command.symbolName)
-                                .frame(width: 20)
-                                .foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(command.title)
-                                    .fontWeight(.medium)
-                                Text(command.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if isSelected {
-                                Text("↩")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            state.selectedCommandIndex = index
-                            onExecuteCommand(command.kind)
-                        }
-                    }
-                }
-                .padding(10)
-            }
-            .frame(maxHeight: 300)
+    private func overlayResultRow(index: Int, hit: SearchResult) -> some View {
+        let isSelected = index == state.selectedResultIndex
+        return HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(isSelected ? SutraTheme.copperAccent : Color.clear)
+                .frame(width: 3)
+                .padding(.vertical, 3)
+
+            FileResultRow(
+                file: hit.file,
+                snippet: hit.snippet,
+                matchBadge: SearchMatchFormatting.matchBadgeText(for: hit),
+                symbolName: SearchMatchFormatting.fileSymbolName(for: hit.file)
+            )
         }
-    }
-
-    private var reservedAskModeBody: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "sparkles")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Ask My Files is planned for a later milestone")
-                    .fontWeight(.medium)
-                Text("Remove `?` for fast local keyword search, or use `>` for commands.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
+        .padding(.leading, 4)
+        .padding(.trailing, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isSelected ? SutraTheme.copperAccent.opacity(0.14) : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .id(hit.id)
+        .onTapGesture(count: 2) {
+            state.selectedResultIndex = index
+            onAction(.open, hit)
         }
-        .padding(16)
-    }
-
-    private func actionPaletteList(for result: SearchResult) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Actions for \(result.file.filename)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Back (Esc)") {
-                    state.isActionPalettePresented = false
-                }
-                .buttonStyle(.link)
-                .font(.caption)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-
-            ForEach(Array(OverlayFileAction.allCases.enumerated()), id: \.element.id) {
-                index, action in
-                let isSelected = index == state.selectedActionIndex
-                HStack(spacing: 10) {
-                    Image(systemName: action.symbolName)
-                        .frame(width: 18)
-                        .foregroundStyle(.secondary)
-                    Text(action.title)
-                    Spacer()
-                    Text(action.shortcutHint)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
-                )
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    state.isActionPalettePresented = false
-                    onAction(action, result)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 10)
+        .onTapGesture {
+            state.selectedResultIndex = index
+            focusedRegion = .resultsList
         }
     }
 
@@ -384,8 +306,10 @@ struct SearchOverlayView: View {
             } else if state.mode == .fileSearch, let hit = state.selectedResult {
                 Button("Open ↩") { onAction(.open, hit) }
                 Button("Quick Look ⌘Y") { onAction(.quickLook, hit) }
-                Button("Reveal ⌘↩") { onAction(.revealInFinder, hit) }
-                Button("Copy Path") { onAction(.copyPath, hit) }
+                Button(state.isInspectorPresented ? "Hide Preview ⌘I" : "Preview ⌘I") {
+                    state.isInspectorPresented.toggle()
+                }
+                Button("Copy Path ⌘C") { onAction(.copyPath, hit) }
                 Button("Actions ⌘K") { state.isActionPalettePresented.toggle() }
             } else if state.mode == .commandMode {
                 Text("↑↓ Select • ↩ Run command • Esc Dismiss")
@@ -465,6 +389,15 @@ struct SearchOverlayView: View {
         }
     }
 
+    private var hasActiveSearchFieldTextSelection: Bool {
+        guard focusedRegion == .searchField,
+            let textView = NSApp.keyWindow?.firstResponder as? NSTextView
+        else {
+            return false
+        }
+        return textView.selectedRange().length > 0
+    }
+
     private func handleCharacterShortcut(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.contains(.command), state.mode == .fileSearch else {
             return .ignored
@@ -476,13 +409,18 @@ struct SearchOverlayView: View {
                 state.isActionPalettePresented.toggle()
                 return .handled
             }
+        case "i":
+            if state.selectedResult != nil {
+                state.isInspectorPresented.toggle()
+                return .handled
+            }
         case "y":
             if let hit = state.selectedResult {
                 onAction(.quickLook, hit)
                 return .handled
             }
         case "c":
-            if focusedRegion == .resultsList, let hit = state.selectedResult {
+            if !hasActiveSearchFieldTextSelection, let hit = state.selectedResult {
                 onAction(.copyPath, hit)
                 return .handled
             }

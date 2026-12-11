@@ -52,6 +52,7 @@
 		AA0000010000000000000043 /* FileDetailPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000044 /* FileDetailPane.swift */; };
 		AA0000010000000000000044 /* SearchCoordinator+Curation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000045 /* SearchCoordinator+Curation.swift */; };
 		AA0000010000000000000045 /* SearchSupportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000046 /* SearchSupportViews.swift */; };
+		AA0000010000000000000046 /* SearchOverlayPreviewPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000047 /* SearchOverlayPreviewPane.swift */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000011 /* BackgroundHelperRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000025 /* BackgroundHelperRuntime.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
@@ -192,6 +193,7 @@
 		BB0000010000000000000044 /* FileDetailPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDetailPane.swift; sourceTree = "<group>"; };
 		BB0000010000000000000045 /* SearchCoordinator+Curation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SearchCoordinator+Curation.swift"; sourceTree = "<group>"; };
 		BB0000010000000000000046 /* SearchSupportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchSupportViews.swift; sourceTree = "<group>"; };
+		BB0000010000000000000047 /* SearchOverlayPreviewPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchOverlayPreviewPane.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -449,6 +451,7 @@
 				BB0000010000000000000018 /* GlobalHotKeyManager.swift */,
 				BB0000010000000000000019 /* SearchOverlayState.swift */,
 				BB0000010000000000000020 /* SearchOverlayView.swift */,
+				BB0000010000000000000047 /* SearchOverlayPreviewPane.swift */,
 			);
 			path = SearchOverlay;
 			sourceTree = "<group>";
@@ -756,6 +759,7 @@
 				AA0000010000000000000043 /* FileDetailPane.swift in Sources */,
 				AA0000010000000000000044 /* SearchCoordinator+Curation.swift in Sources */,
 				AA0000010000000000000045 /* SearchSupportViews.swift in Sources */,
+				AA0000010000000000000046 /* SearchOverlayPreviewPane.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
