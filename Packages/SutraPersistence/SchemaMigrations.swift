@@ -16,7 +16,7 @@ public struct SQLiteMigration: Sendable {
 
 /// Manages ordered, transactional SQLite schema migrations (`PID/TECHNICAL_DESIGN.md` section 7).
 public enum SchemaMigrations {
-    public static let latestVersion = 7
+    public static let latestVersion = 8
 
     public static let all: [SQLiteMigration] = [
         SQLiteMigration(
@@ -293,6 +293,44 @@ public enum SchemaMigrations {
                     ON files(status, size_bytes DESC, path ASC);
                 CREATE INDEX IF NOT EXISTS idx_files_status_sort_name
                     ON files(status, LOWER(filename) ASC, path ASC);
+                """
+        ),
+        SQLiteMigration(
+            version: 8,
+            name: "m12_content_chunks_and_embeddings",
+            sql: """
+                CREATE TABLE IF NOT EXISTS content_chunks (
+                    id TEXT PRIMARY KEY,
+                    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                    page_number INTEGER NOT NULL,
+                    page_label TEXT,
+                    chunk_index INTEGER NOT NULL,
+                    source_kind TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    token_count INTEGER NOT NULL DEFAULT 0,
+                    file_revision_token TEXT NOT NULL,
+                    UNIQUE(file_id, page_number, chunk_index)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_content_chunks_file_rev
+                    ON content_chunks(file_id, file_revision_token);
+
+                CREATE TABLE IF NOT EXISTS chunk_embeddings (
+                    chunk_id TEXT PRIMARY KEY REFERENCES content_chunks(id) ON DELETE CASCADE,
+                    model_id TEXT NOT NULL,
+                    dimension INTEGER NOT NULL,
+                    vector_blob BLOB NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_chunk_embeddings_model
+                    ON chunk_embeddings(model_id);
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                    chunk_id UNINDEXED,
+                    file_id UNINDEXED,
+                    text,
+                    tokenize = 'unicode61 remove_diacritics 2'
+                );
                 """
         ),
     ]

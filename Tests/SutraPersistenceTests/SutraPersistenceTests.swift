@@ -829,4 +829,106 @@ struct SutraPersistenceTests {
         #expect(searchResp.results.first?.matchedPageNumber == 3)
         #expect(searchSec < 0.5)
     }
+
+    @Test(
+        "Schema v8 ContentChunkRepository persists chunks, vectors, FTS5 matches, and cascades deletes"
+    )
+    func contentChunksAndEmbeddingsLifecycle() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let db = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+        let root = ScanRoot(path: "/tmp/m12-chunks", displayName: "m12")
+        let file = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "rev-chunk-1"),
+            path: "/tmp/m12-chunks/policy.pdf",
+            filename: "policy.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 2048,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+        let chunk = ContentChunkRecord(
+            fileID: file.id,
+            pageNumber: 4,
+            pageLabel: "Page 4",
+            chunkIndex: 0,
+            sourceKind: .pdfText,
+            text: "Incident response tabletop exercises occur every quarter.",
+            tokenCount: 7,
+            fileRevisionToken: file.identity.revisionToken
+        )
+        let embedding = ChunkEmbeddingRecord(
+            chunkID: chunk.id,
+            modelID: "hashed-trigram-v1",
+            vector: [0.6, 0.8]
+        )
+
+        try await db.write { conn in
+            try ScanRootRepository.upsert(root, on: conn)
+            try IndexedFileRepository.upsert(file, metadata: nil, on: conn)
+            try ContentChunkRepository.upsertChunks(
+                fileID: file.id,
+                chunks: [chunk],
+                embeddings: [embedding],
+                on: conn
+            )
+        }
+
+        let (storedChunks, bm25Hits, scopedVectors) = try await db.read { conn in
+            (
+                try ContentChunkRepository.listChunks(fileID: file.id, on: conn),
+                try ContentChunkRepository.searchChunksBM25(
+                    ftsMatchExpression: "\"tabletop\"*",
+                    candidateFileIDs: nil,
+                    on: conn
+                ),
+                try ContentChunkRepository.listScopedEmbeddings(
+                    modelID: "hashed-trigram-v1",
+                    candidateFileIDs: nil,
+                    on: conn
+                )
+            )
+        }
+        #expect(storedChunks.count == 1)
+        #expect(bm25Hits.first?.chunk.pageNumber == 4)
+        #expect(scopedVectors.first?.vector.count == 2)
+        #expect(abs((scopedVectors.first?.vector[0] ?? 0) - 0.6) < 0.001)
+
+        // Updating file revision invalidates matching active chunk queries automatically
+        let updatedFile = IndexedFile(
+            id: file.id,
+            rootID: file.rootID,
+            identity: FileIdentity(revisionToken: "rev-chunk-2"),
+            path: file.path,
+            filename: file.filename,
+            fileExtension: file.fileExtension,
+            uti: file.uti,
+            sizeBytes: file.sizeBytes,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+        try await db.write { conn in
+            try IndexedFileRepository.upsert(updatedFile, metadata: nil, on: conn)
+        }
+        let staleBM25 = try await db.read { conn in
+            try ContentChunkRepository.searchChunksBM25(
+                ftsMatchExpression: "\"tabletop\"*",
+                candidateFileIDs: nil,
+                on: conn
+            )
+        }
+        #expect(staleBM25.isEmpty)
+
+        // Removing the file cascades to content_chunks & chunk_embeddings
+        try await db.write { conn in
+            try IndexedFileRepository.removeFiles(ids: [file.id], on: conn)
+        }
+        let chunkCount = try await db.read { conn in
+            try ContentChunkRepository.countChunks(on: conn)
+        }
+        #expect(chunkCount == 0)
+    }
 }
