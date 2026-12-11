@@ -58,6 +58,7 @@ final class SutraAppStore: AppCoordinatorHost {
     // MARK: - Forwarded Observable Properties
 
     var roots: [ScanRoot] { locations.roots }
+    var rootMetricsByID: [UUID: RootMetricsSummary] { locations.rootMetricsByID }
     var recentSessions: [ScanSession] { locations.recentSessions }
     var failedOrSkippedJobs: [ProcessingJob] { locations.failedOrSkippedJobs }
     var failedJobFiles: [UUID: IndexedFile] { locations.failedJobFiles }
@@ -343,6 +344,16 @@ final class SutraAppStore: AppCoordinatorHost {
     func analyzeOrganizerFolder(rootID: UUID? = nil) async {
         await maintenance.analyzeOrganizerFolder(rootID: rootID, preferences: security.preferences)
     }
+    func updateExclusionPatterns(rootID: UUID, patterns: [String]) async {
+        await locations.updateExclusionPatterns(rootID: rootID, patterns: patterns)
+    }
+    func applySelectedOrganizerMoves(collisionPolicy: MoveCollisionPolicy) async {
+        await maintenance.applySelectedOrganizerMoves(
+            collisionPolicy: collisionPolicy, preferences: security.preferences)
+    }
+    func undoLastOrganizerMoveBatch() async {
+        await maintenance.undoLastOrganizerMoveBatch(preferences: security.preferences)
+    }
 
     func resetLocalIndex(includePreferences: Bool = false) async {
         guard !isScanning, !isPerformingFileOperation else { return }
@@ -401,6 +412,7 @@ final class SutraAppStore: AppCoordinatorHost {
         locations.applySnapshot(
             health: snapshot.health,
             roots: snapshot.roots,
+            rootMetricsByID: snapshot.rootMetricsByID,
             issues: snapshot.issues,
             issueFiles: snapshot.issueFiles,
             sessions: snapshot.sessions

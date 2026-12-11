@@ -672,4 +672,62 @@ struct SutraAppTests {
         #expect(overlay.selectedInspection?.tags.map(\.tag) == ["receipt"])
         #expect(overlay.selectedInspection?.pages.isEmpty == false)
     }
+
+    @Test("App store supports root metrics, exclusion updates, Organizer apply, and batch undo")
+    @MainActor
+    func m10ExclusionsAndOrganizerApplyUndoTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraM10App-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Inbox", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let receiptURL = folder.appending(path: "invoice-q1.txt")
+        let scratchURL = folder.appending(path: "debug.log")
+        try Data("invoice payment receipt".utf8).write(to: receiptURL)
+        try Data("debug trace entry".utf8).write(to: scratchURL)
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: BackgroundHelperController(
+                client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable")
+            )
+        )
+        await store.addAndScanFolder(at: folder)
+        let root = try #require(store.roots.first)
+
+        // Per-root metrics reflect 2 active files and coverage
+        let metrics = try #require(store.rootMetricsByID[root.id])
+        #expect(metrics.activeFileCount == 2)
+        #expect(metrics.coveragePercent == 100)
+
+        // Adding *.log exclusion prunes debug.log immediately
+        await store.updateExclusionPatterns(
+            rootID: root.id, patterns: root.exclusionPatterns + ["*.log"])
+        #expect(store.activeFileCount == 1)
+
+        // Organizer analysis, custom destination folder name, apply, and batch undo
+        await store.analyzeOrganizerFolder(rootID: root.id)
+        let move = try #require(store.organizerProposal?.proposedMoves.first)
+        store.maintenance.customOrganizerCategoryNames[move.proposedCategory] = "Taxes 2026"
+        store.maintenance.toggleOrganizerMoveSelection(fileID: move.fileID)
+
+        await store.applySelectedOrganizerMoves(collisionPolicy: .renameWithSuffix)
+        #expect(store.maintenance.lastAppliedMoveBatchID != nil)
+        #expect(store.maintenance.lastAppliedMoveCount == 1)
+
+        let movedPath = URL(fileURLWithPath: root.path, isDirectory: true)
+            .appending(path: "Taxes 2026/\(move.filename)").path(percentEncoded: false)
+        #expect(FileManager.default.fileExists(atPath: movedPath))
+
+        await store.undoLastOrganizerMoveBatch()
+        #expect(store.maintenance.lastAppliedMoveBatchID == nil)
+        #expect(!FileManager.default.fileExists(atPath: movedPath))
+        #expect(FileManager.default.fileExists(atPath: move.sourcePath))
+    }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 struct LocationsView: View {
     let store: SutraAppStore
     @State private var rootPendingRemoval: ScanRoot?
+    @State private var rootEditingExclusions: ScanRoot?
     @State private var isDropTargeted = false
 
     var body: some View {
@@ -28,11 +29,15 @@ struct LocationsView: View {
                     ForEach(store.roots) { root in
                         LocationRowView(
                             root: root,
+                            metrics: store.rootMetricsByID[root.id],
                             isScanning: store.isScanning,
                             onReauthorize: {
                                 Task {
                                     await store.reauthorizeRoot(root)
                                 }
+                            },
+                            onEditExclusions: {
+                                rootEditingExclusions = root
                             },
                             onScanNow: {
                                 Task {
@@ -128,13 +133,29 @@ struct LocationsView: View {
                 "Removing '\(root.displayName)' stops Sutra from indexing it and clears its stored index entries. Original files on disk are never deleted."
             )
         }
+        .sheet(item: $rootEditingExclusions) { root in
+            RootExclusionsSheet(
+                root: root,
+                onSave: { patterns in
+                    rootEditingExclusions = nil
+                    Task {
+                        await store.updateExclusionPatterns(rootID: root.id, patterns: patterns)
+                    }
+                },
+                onCancel: {
+                    rootEditingExclusions = nil
+                }
+            )
+        }
     }
 }
 
 private struct LocationRowView: View {
     let root: ScanRoot
+    let metrics: RootMetricsSummary?
     let isScanning: Bool
     let onReauthorize: () -> Void
+    let onEditExclusions: () -> Void
     let onScanNow: () -> Void
     let onRevealInFinder: () -> Void
     let onRemove: () -> Void
@@ -158,6 +179,14 @@ private struct LocationRowView: View {
                         symbolName: statusSymbol(for: root.accessStatus),
                         tint: root.accessStatus == .accessible ? .secondary : .orange
                     )
+
+                    if !root.exclusionPatterns.isEmpty {
+                        SutraBadgePill(
+                            text: "\(root.exclusionPatterns.count) excluded",
+                            symbolName: "eye.slash",
+                            tint: .secondary
+                        )
+                    }
                 }
 
                 Text(root.path)
@@ -165,12 +194,22 @@ private struct LocationRowView: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
 
-                if let lastScanned = root.lastScannedAt {
-                    Text(
-                        "Last checked \(lastScanned.formatted(date: .abbreviated, time: .shortened))"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: 10) {
+                    if let metrics {
+                        Text(
+                            "\(metrics.activeFileCount) files • \(ByteCountFormatter.string(fromByteCount: metrics.totalBytes, countStyle: .file)) • \(metrics.coveragePercent)% extracted"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+
+                    if let lastScanned = root.lastScannedAt {
+                        Text(
+                            "Last checked \(lastScanned.formatted(date: .abbreviated, time: .shortened))"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                    }
                 }
             }
 
@@ -181,6 +220,9 @@ private struct LocationRowView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(isScanning)
             }
+
+            Button("Exclusions…", action: onEditExclusions)
+                .disabled(isScanning)
 
             Button(action: onRevealInFinder) {
                 Image(systemName: "arrow.up.forward.square")

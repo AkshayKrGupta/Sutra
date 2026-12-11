@@ -12,6 +12,7 @@ import SutraProcessing
 @Observable
 final class LocationsCoordinator {
     var roots: [ScanRoot] = []
+    var rootMetricsByID: [UUID: RootMetricsSummary] = [:]
     var recentSessions: [ScanSession] = []
     var failedOrSkippedJobs: [ProcessingJob] = []
     var failedJobFiles: [UUID: IndexedFile] = [:]
@@ -257,9 +258,40 @@ final class LocationsCoordinator {
         }
     }
 
+    func updateExclusionPatterns(rootID: UUID, patterns: [String]) async {
+        guard let host else { return }
+        let storagePaths = host.storagePaths
+        let normalized = ScanRootExclusionMatcher.normalizePatterns(patterns)
+        host.errorMessage = nil
+        do {
+            _ = try await helperController.client.sendWithFallback(
+                .updateRootExclusions(rootID: rootID, patterns: normalized)
+            ) { @Sendable in
+                let result = try await AppDatabaseSupport.withWriterDatabase(
+                    storagePaths: storagePaths
+                ) { db in
+                    try await FolderScanService(database: db, storagePaths: storagePaths)
+                        .updateExclusionPatterns(rootID: rootID, patterns: normalized)
+                }
+                return .scanRoots([result.root])
+            }
+            host.statusMessage = "Updated exclusion rules (\(normalized.count) patterns)."
+            await host.refreshFromDatabase(
+                fallbackMessage: "Failed to refresh locations after updating exclusions."
+            )
+        } catch {
+            host.recordError(
+                error,
+                fallbackCode: .databaseFailure,
+                fallbackMessage: "Failed to update folder exclusion rules."
+            )
+        }
+    }
+
     func applySnapshot(
         health: IndexHealthSnapshot,
         roots: [ScanRoot],
+        rootMetricsByID: [UUID: RootMetricsSummary],
         issues: [ProcessingJob],
         issueFiles: [UUID: IndexedFile],
         sessions: [ScanSession]
@@ -271,6 +303,7 @@ final class LocationsCoordinator {
         self.failedJobCount = health.failedJobCount
         self.skippedJobCount = health.skippedJobCount
         self.roots = roots
+        self.rootMetricsByID = rootMetricsByID
         self.failedOrSkippedJobs = issues
         self.failedJobFiles = issueFiles
         self.recentSessions = sessions
@@ -284,6 +317,7 @@ final class LocationsCoordinator {
         failedJobCount = 0
         skippedJobCount = 0
         roots = []
+        rootMetricsByID = [:]
         failedOrSkippedJobs = []
         failedJobFiles = [:]
         recentSessions = []
