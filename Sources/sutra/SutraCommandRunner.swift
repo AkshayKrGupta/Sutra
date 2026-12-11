@@ -47,6 +47,13 @@ public enum SutraCommandRunner {
             return await FilesInspectQueueCommands.handleQueue(arguments: rest, context: context)
         case "search":
             return await SearchCommand.handleSearch(arguments: rest, context: context)
+        case "tag":
+            return await TagCollectionsCommands.handleTag(arguments: rest, context: context)
+        case "collections":
+            return await TagCollectionsCommands.handleCollections(
+                arguments: rest,
+                context: context
+            )
         case "duplicates":
             return await DuplicatesOrganizeCommands.handleDuplicates(
                 arguments: rest,
@@ -114,8 +121,12 @@ public enum SutraCommandRunner {
               roots remove <id|path> [--json]   Remove a folder location and its index rows
               scan [<path|id>] [--no-extract] [--json]
                                                 Discover, reconcile, and extract selected folder(s)
-              search <query> [--type <t>] [--in all|filename|content|ocr] [--folder <name>] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit <n>] [--json]
+              search <query> [--type <t>] [--in all|filename|content|ocr] [--folder <name>] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--sort relevance|modified|size|name] [--limit <n>] [--json]
                                                 Search indexed filenames, extracted text, OCR text, and tags
+              tag <list|add|remove> ... [--json]
+                                                List, add, or remove file tags and sync search index
+              collections <list|create|delete|run> ... [--json]
+                                                Manage and run saved Smart Collections
               duplicates [--exact] [--similar-images] [--rescan] [--json]
                                                 Detect exact SHA-256 duplicates and visually similar images
               organize analyse [<path|id>] [--json]

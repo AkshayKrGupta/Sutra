@@ -10,6 +10,7 @@ enum SearchCommand {
         var afterOverride: String?
         var beforeOverride: String?
         var scopeOverride: SearchSourceScope?
+        var sortOrder: SearchSortOrder = .relevance
         var limit = 50
         var queryTokens: [String] = []
 
@@ -43,6 +44,7 @@ enum SearchCommand {
                 afterOverride: parsed.afterOverride,
                 beforeOverride: parsed.beforeOverride,
                 scopeOverride: parsed.scopeOverride,
+                sortOrder: parsed.sortOrder,
                 limit: parsed.limit,
                 in: db
             )
@@ -50,25 +52,42 @@ enum SearchCommand {
             if parsed.wantsJSON {
                 return CLIFormatting.encodeJSON(command: "search", payload: response)
             }
-            guard !response.results.isEmpty else {
-                return CLIRunResult(exitCode: .success, stdout: "No matching files found.\n")
-            }
+            return CLIRunResult(
+                exitCode: .success,
+                stdout: formatSearchResponseText(response)
+            )
+        }
+    }
 
-            var lines = [
-                "Search results (\(response.results.count) of \(response.totalMatchedCount), \(response.durationMilliseconds) ms):"
-            ]
-            for (offset, hit) in response.results.enumerated() {
-                let pageSuffix = hit.matchedPageLabel.map { " | \($0)" } ?? ""
-                let scoreText = String(format: "%.2f", hit.score)
-                lines.append(
-                    "\(offset + 1). \(hit.file.filename) [\(hit.matchSource.rawValue)\(pageSuffix)] (score \(scoreText))"
-                )
-                lines.append("   \(hit.file.path)")
-                if let snippet = hit.snippet, !snippet.isEmpty {
-                    lines.append("   \(snippet)")
-                }
+    static func formatSearchResponseText(_ response: SearchResponse) -> String {
+        guard !response.results.isEmpty else {
+            return "No matching files found.\n"
+        }
+
+        var lines = [
+            "Search results (\(response.results.count) of \(response.totalMatchedCount), \(response.durationMilliseconds) ms):"
+        ]
+        for (offset, hit) in response.results.enumerated() {
+            let pageSuffix = hit.matchedPageLabel.map { " | \($0)" } ?? ""
+            let scoreText = String(format: "%.2f", hit.score)
+            lines.append(
+                "\(offset + 1). \(hit.file.filename) [\(hit.matchSource.rawValue)\(pageSuffix)] (score \(scoreText))"
+            )
+            lines.append("   \(hit.file.path)")
+            if let snippet = hit.snippet, !snippet.isEmpty {
+                lines.append("   \(snippet)")
             }
-            return CLIRunResult(exitCode: .success, stdout: lines.joined(separator: "\n") + "\n")
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func parseSortOption(_ raw: String) -> SearchSortOrder? {
+        switch raw.lowercased() {
+        case "relevance": return .relevance
+        case "modified", "newest", "date": return .modifiedDescending
+        case "size", "largest": return .sizeDescending
+        case "name", "filename": return .nameAscending
+        default: return nil
         }
     }
 
@@ -150,6 +169,28 @@ enum SearchCommand {
                         )
                     }
                     parsed.scopeOverride = scope
+                    index += 2
+                case .failure(let err):
+                    return .failure(err)
+                }
+            case "--sort":
+                switch requireValue(
+                    for: "--sort",
+                    hint: "expected relevance, modified, size, or name"
+                ) {
+                case .success(let raw):
+                    guard let sort = parseSortOption(raw) else {
+                        return .failure(
+                            ParseFailure(
+                                result: CLIRunResult(
+                                    exitCode: .invalidArguments,
+                                    stderr:
+                                        "Invalid '--sort' value '\(raw)'. Expected relevance, modified, size, or name.\n"
+                                )
+                            )
+                        )
+                    }
+                    parsed.sortOrder = sort
                     index += 2
                 case .failure(let err):
                     return .failure(err)

@@ -525,4 +525,96 @@ struct SutraCLITests {
                 atPath: paths.databaseFileURL.path(percentEncoded: false)))
         #expect(FileManager.default.fileExists(atPath: original.path(percentEncoded: false)))
     }
+
+    @Test("CLI supports tag add/list/remove, collections create/list/run/delete, and search --sort")
+    func cliTagCollectionsAndSort() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let docs = base.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        let small = docs.appending(path: "alpha.txt")
+        let large = docs.appending(path: "beta.txt")
+        try Data("invoice small".utf8).write(to: small)
+        try Data((["invoice"] + Array(repeating: "payload", count: 40)).joined(separator: " ").utf8)
+            .write(to: large)
+
+        let scan = await SutraCommandRunner.run(
+            arguments: ["sutra", "scan", docs.path(percentEncoded: false)],
+            storagePaths: paths
+        )
+        #expect(scan.exitCode == .success)
+
+        // Search --sort size puts larger file first
+        let sortedSearch = await SutraCommandRunner.run(
+            arguments: ["sutra", "search", "invoice", "--sort", "size", "--json"],
+            storagePaths: paths
+        )
+        #expect(sortedSearch.exitCode == .success)
+        let sortedJSON =
+            try JSONSerialization.jsonObject(with: Data(sortedSearch.stdout.utf8))
+            as? [String: Any]
+        let sortedData = sortedJSON?["data"] as? [String: Any]
+        let sortedResults = sortedData?["results"] as? [[String: Any]]
+        let firstFile = sortedResults?.first?["file"] as? [String: Any]
+        #expect(firstFile?["filename"] as? String == "beta.txt")
+
+        // Tag add, list, search by tag, and remove
+        let addTag = await SutraCommandRunner.run(
+            arguments: [
+                "sutra", "tag", "add", small.path(percentEncoded: false), "tax", "urgent", "--json",
+            ],
+            storagePaths: paths
+        )
+        #expect(addTag.exitCode == .success)
+        #expect(addTag.stdout.contains("urgent"))
+
+        let listTags = await SutraCommandRunner.run(
+            arguments: ["sutra", "tag", "list"],
+            storagePaths: paths
+        )
+        #expect(listTags.exitCode == .success)
+        #expect(listTags.stdout.contains("tax"))
+
+        let tagSearch = await SutraCommandRunner.run(
+            arguments: ["sutra", "search", "tag:tax", "--json"],
+            storagePaths: paths
+        )
+        #expect(tagSearch.exitCode == .success)
+        #expect(tagSearch.stdout.contains("alpha.txt"))
+
+        let removeTag = await SutraCommandRunner.run(
+            arguments: ["sutra", "tag", "remove", small.path(percentEncoded: false), "tax"],
+            storagePaths: paths
+        )
+        #expect(removeTag.exitCode == .success)
+        #expect(!removeTag.stdout.contains("tax"))
+
+        // Collections create, list, run, delete
+        let createCol = await SutraCommandRunner.run(
+            arguments: ["sutra", "collections", "create", "Urgent Files", "tag:urgent", "--json"],
+            storagePaths: paths
+        )
+        #expect(createCol.exitCode == .success)
+
+        let listCol = await SutraCommandRunner.run(
+            arguments: ["sutra", "collections", "list"],
+            storagePaths: paths
+        )
+        #expect(listCol.exitCode == .success)
+        #expect(listCol.stdout.contains("Urgent Files"))
+
+        let runCol = await SutraCommandRunner.run(
+            arguments: ["sutra", "collections", "run", "Urgent Files", "--json"],
+            storagePaths: paths
+        )
+        #expect(runCol.exitCode == .success)
+        #expect(runCol.stdout.contains("alpha.txt"))
+
+        let deleteCol = await SutraCommandRunner.run(
+            arguments: ["sutra", "collections", "delete", "Urgent Files"],
+            storagePaths: paths
+        )
+        #expect(deleteCol.exitCode == .success)
+    }
 }

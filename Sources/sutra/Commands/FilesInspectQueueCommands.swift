@@ -176,7 +176,19 @@ enum FilesInspectQueueCommands {
                     ?? IndexedFileSummary(file: file, metadata: nil)
                 let content = try FileContentRepository.find(fileID: file.id, on: conn)
                 let pages = try FileContentRepository.listPages(fileID: file.id, on: conn)
-                return FileInspectionDetail(summary: summary, content: content, pages: pages)
+                let tags = try SearchIndexRepository.listTagRecords(fileID: file.id, on: conn)
+                let insight = try FileInsightRepository.find(
+                    fileID: file.id,
+                    matchingRevision: file.identity.revisionToken,
+                    on: conn
+                )
+                return FileInspectionDetail(
+                    summary: summary,
+                    content: content,
+                    pages: pages,
+                    tags: tags,
+                    insight: insight
+                )
             }
 
             if wantsJSON {
@@ -292,6 +304,12 @@ enum FilesInspectQueueCommands {
             "Type: \(detail.summary.metadata?.localizedKind ?? detail.summary.file.uti)",
             "Size: \(detail.summary.file.sizeBytes) bytes",
         ]
+        if !detail.tags.isEmpty {
+            lines.append("Tags: \(detail.tags.map(\.tag).joined(separator: ", "))")
+        }
+        if let insight = detail.insight {
+            lines.append("Insight: [\(insight.category)] \(insight.summary)")
+        }
         if let content = detail.content {
             lines.append(
                 "Extraction: \(content.status.rawValue) via \(content.extractorID) v\(content.extractorVersion) (\(content.pageCount) pages, \(content.characterCount) chars)"
