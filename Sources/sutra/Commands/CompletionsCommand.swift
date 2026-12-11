@@ -16,6 +16,7 @@ enum CompletionsCommand {
         "inspect",
         "queue",
         "search",
+        "ask",
         "tag",
         "collections",
         "duplicates",
@@ -81,6 +82,7 @@ enum CompletionsCommand {
                     'inspect:Inspect extracted content and provenance'
                     'queue:Inspect or retry processing jobs'
                     'search:Search indexed filenames, content, OCR, and tags'
+                    'ask:Ask grounded questions with cited local file passages'
                     'tag:List, add, or remove file tags'
                     'collections:Manage and run Smart Collections'
                     'duplicates:Detect exact duplicates and similar images'

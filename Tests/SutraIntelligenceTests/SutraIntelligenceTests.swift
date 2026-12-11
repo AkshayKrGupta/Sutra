@@ -3,6 +3,7 @@ import SutraConfiguration
 import SutraCore
 import SutraFileSystem
 import SutraPersistence
+import SutraProcessing
 import Testing
 
 @testable import SutraIntelligence
@@ -33,6 +34,7 @@ struct SutraIntelligenceTests {
         let scanner = FolderScanService(database: db, storagePaths: storage)
         let root = try await scanner.addRoot(at: folder)
         _ = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+        _ = try await ExtractionJobWorker(database: db).processPendingJobs()
 
         let service = FolderOrganizerService()
         let prefs = SutraPreferences(isOnDeviceAIEnabled: false)
@@ -96,6 +98,7 @@ struct SutraIntelligenceTests {
         let scanner = FolderScanService(database: db, storagePaths: storage)
         let root = try await scanner.addRoot(at: folder)
         _ = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+        _ = try await ExtractionJobWorker(database: db).processPendingJobs()
 
         let service = FolderOrganizerService()
         let prefs = SutraPreferences(isOnDeviceAIEnabled: false)
@@ -116,5 +119,82 @@ struct SutraIntelligenceTests {
             in: db
         )
         #expect(flattenedProposal.proposedMoves.count == 2)
+    }
+
+    @Test(
+        "AskMyFilesService returns grounded offline answers with page citations and discards hallucinated citations"
+    )
+    func groundedAskAndCitationValidation() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraAskIntel-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Compliance", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data(
+            "Q4 SOC2 backup verification occurs on the first Tuesday of each month.".utf8
+        ).write(to: folder.appending(path: "security-runbook.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let db = try SutraDatabase(databaseURL: storage.databaseFileURL, mode: .readWrite)
+        let scanner = FolderScanService(database: db, storagePaths: storage)
+        let root = try await scanner.addRoot(at: folder)
+        _ = try await scanner.scanRoot(id: root.id, triggerKind: .manual)
+        _ = try await ExtractionJobWorker(database: db).processPendingJobs()
+
+        let service = AskMyFilesService()
+        let prefs = SutraPreferences(isOnDeviceAIEnabled: false)
+        let response = try await service.ask(
+            question: "When does SOC2 backup verification happen?",
+            preferences: prefs,
+            folderFilter: "Compliance",
+            in: db
+        )
+        #expect(!response.usedAppleFoundationModels)
+        #expect(!response.insufficientEvidence)
+        #expect(response.citations.first?.filename == "security-runbook.txt")
+        #expect(response.citations.first?.pageNumber == 1)
+        #expect(response.citations.first?.isVerified == true)
+
+        // Insufficient evidence when scope has zero matching files
+        let scopedMiss = try await service.ask(
+            question: "When does SOC2 backup verification happen?",
+            preferences: prefs,
+            folderFilter: "NonexistentFolder",
+            in: db
+        )
+        #expect(scopedMiss.insufficientEvidence)
+        #expect(scopedMiss.citations.isEmpty)
+
+        // Strict citation provenance validation discards out-of-range index, wrong fileID, and wrong pageNumber (`ADR-020`)
+        let validPassages = response.passages
+        let wrongFileID = UUID()
+        let validPage = validPassages[0].pageNumber
+        let candidateCitations = [
+            ProposedModelCitation(
+                excerptIndex: 0, pageNumber: validPage, quotedSpan: "first Tuesday"),
+            ProposedModelCitation(
+                excerptIndex: 99, pageNumber: 1, quotedSpan: "hallucinated index"),
+            ProposedModelCitation(
+                excerptIndex: 0, pageNumber: 99, quotedSpan: "wrong page number"
+            ),
+            ProposedModelCitation(
+                excerptIndex: 0,
+                pageNumber: validPage,
+                quotedSpan: "wrong file UUID",
+                fileID: wrongFileID
+            ),
+        ]
+        let verified = AskMyFilesService.validateModelCitations(
+            candidateCitations,
+            against: validPassages
+        )
+        #expect(verified.count == 1)
+        #expect(verified.first?.pageNumber == validPage)
+        #expect(verified.first?.quotedSpan.contains("first Tuesday") == true)
     }
 }

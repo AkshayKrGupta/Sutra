@@ -696,4 +696,46 @@ struct SutraCLITests {
         )
         #expect(badShell.exitCode == .invalidArguments)
     }
+
+    @Test("CLI ask returns grounded answer JSON and offline citations without AFM")
+    func cliAskCommand() async throws {
+        let (base, paths) = try makeIsolatedSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let folder = base.appending(path: "Policies", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("Travel expense receipts over $75 require manager sign-off.".utf8).write(
+            to: folder.appending(path: "expense-policy.txt")
+        )
+
+        let scanResult = await SutraCommandRunner.run(
+            arguments: ["sutra", "scan", folder.path(percentEncoded: false)],
+            storagePaths: paths
+        )
+        #expect(scanResult.exitCode == .success)
+
+        let askJSON = await SutraCommandRunner.run(
+            arguments: [
+                "sutra", "ask", "Which expense receipts require manager sign-off?",
+                "--folder", "Policies", "--json",
+            ],
+            storagePaths: paths
+        )
+        #expect(askJSON.exitCode == .success)
+        #expect(askJSON.stdout.contains("expense-policy.txt"))
+
+        let askText = await SutraCommandRunner.run(
+            arguments: ["sutra", "ask", "expense receipts sign-off"],
+            storagePaths: paths
+        )
+        #expect(askText.exitCode == .success)
+        #expect(askText.stdout.contains("Citations:"))
+        #expect(askText.stdout.contains("expense-policy.txt"))
+
+        let emptyAsk = await SutraCommandRunner.run(
+            arguments: ["sutra", "ask"],
+            storagePaths: paths
+        )
+        #expect(emptyAsk.exitCode == .invalidArguments)
+    }
 }

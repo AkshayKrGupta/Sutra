@@ -49,6 +49,8 @@ public enum SutraCommandRunner {
             return await FilesInspectQueueCommands.handleQueue(arguments: rest, context: context)
         case "search":
             return await SearchCommand.handleSearch(arguments: rest, context: context)
+        case "ask":
+            return await AskCommand.handleAsk(arguments: rest, context: context)
         case "tag":
             return await TagCollectionsCommands.handleTag(arguments: rest, context: context)
         case "collections":
@@ -127,6 +129,8 @@ public enum SutraCommandRunner {
                                                 Discover, reconcile, and extract selected folder(s)
               search <query> [--type <t>] [--in all|filename|content|ocr] [--folder <name>] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--sort relevance|modified|size|name] [--limit <n>] [--json]
                                                 Search indexed filenames, extracted text, OCR text, and tags
+              ask "<question>" [--folder <name>] [--type <t>] [--tag <tag>] [--limit <n>] [--json]
+                                                Ask grounded questions with page citations from local files
               tag <list|add|remove> ... [--json]
                                                 List, add, or remove file tags and sync search index
               collections <list|create|delete|run> ... [--json]

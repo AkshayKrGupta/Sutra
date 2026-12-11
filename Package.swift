@@ -253,6 +253,7 @@ let package = Package(
                 "SutraPersistence",
                 "SutraFileSystem",
                 "SutraConfiguration",
+                "SutraProcessing",
                 "SutraSearch",
             ],
             path: "Tests/SutraIntelligenceTests"
