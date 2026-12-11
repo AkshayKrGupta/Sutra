@@ -420,3 +420,19 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     `ScanRoot`, updating `files.path` and `search_index_fts`, and exposing explicit review,
     Apply, and Undo across `OrganizerView`, IPC v6 (`.applyOrganizerMoves`,
     `.undoOperationBatch`), and `sutra organize apply` (dry-run by default without `--apply`).
+
+## ADR-035 --- M11 sub-quadratic LSH similarity, SQLite v7 scale indexes, Duplicate UX, completions, and database encryption evaluation
+
+**Status:** Accepted
+
+-   **Sub-Quadratic Image Similarity (`SutraSimilarity`):** Replace the $O(N^2)$ pairwise scan in `DuplicateDetectionService` with `ImageSimilarityClusterer`, using pre-decoded 64-bit `dHash` values, a 4×16-bit multi-table LSH index backed by a 32 KB L1 occupancy bitset prefilter and 1-bit neighbor probes (100% recall for Hamming distances <= 7 plus multi-band coverage up to <= 20), lazy single-decode `VNFeaturePrintObservation` caching, and spanning-component skip guards, scaling cleanly to `50,000+` images (`< 3s` in debug tests).
+-   **Scale Indexing, Batched Page Resolution & Thumbnail Memory Budget (`SutraPersistence`, `Apps/Sutra`):**
+    -   Persist SQLite schema `v7` adding compound and expression indexes on `files` (`idx_files_status_path`, `idx_files_root_status_path`, `idx_files_status_sort_modified`, `idx_files_status_sort_size`, `idx_files_status_sort_name`) for indexed 100k-row scrolling and sorting.
+    -   Add `FileContentRepository.findPagesByFileIDs` batched chunked lookup so `SearchIndexRepository.search` resolves matched page provenance without per-hit N+1 SQL queries.
+    -   Enforce a bounded decoded-byte LRU memory budget (`32 MB` / `240` entry cap) on `SutraThumbnailLoader`.
+-   **Duplicate Review UX (`DuplicatesView`, `DuplicateKeepRule`):** Add configurable `DuplicateKeepRule` strategies (`oldest`, `newest`, `highestResolution`, `shortestPath`) across Exact and Near-Duplicate groups while keeping **Visually Similar** groups strictly excluded from automatic selection (`ADR-014`), highlight resolution/size/date/folder differences in `DuplicateSideBySideStrip`, provide a modal `DuplicateImageLoupeSheet` zoom inspector, and display a bottom Trash Undo toast backed by `SafeFileOperationService.undoBatch` / `restore`.
+-   **CLI Shell Completions:** Add `sutra completions <zsh|bash|fish>` emitting completion scripts strictly to `stdout` without touching user shell dotfiles.
+-   **Database Encryption Evaluation (`TECHNICAL_DESIGN.md` §12, `ADR-017`):**
+    -   *SQLCipher:* macOS system `libsqlite3` omits encryption hooks (`sqlite3_key`); adopting SQLCipher would require bundling a custom C SQLite build, maintaining cryptographic build/FTS5 parity, violating the zero-third-party dependency constraint, and complicating Keychain Sharing entitlements across the unsigned standalone `sutra` CLI binary, `Sutra.app`, and `SutraBackground`.
+    -   *CryptoKit column encryption:* Encrypting extracted text columns breaks FTS5 tokenization in `search_index_fts` and would constitute a custom encryption scheme prohibited by `TECHNICAL_DESIGN.md` §12.
+    -   *Decision & Hardening:* Retain non-encrypted system `libsqlite3` + WAL for `v0.4`, harden database directories to `0700` and SQLite/WAL/SHM/lock files to `0600` owner-only permissions (reported in `sutra doctor`), rely on macOS FileVault for full-disk at-rest confidentiality, and surface explicit threat-model boundaries in `SettingsView` and `ADR-035` (silent single-UID Keychain decryption cannot defend against code already running in the unlocked user session). Re-evaluate SQLCipher post-v1 only if enterprise distribution adopts Developer ID Keychain Sharing across signed binaries.

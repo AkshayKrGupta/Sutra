@@ -129,10 +129,15 @@ Avoid vanity metrics and large dashboard cards.
 
 -   Separate exact duplicates from near-duplicates and visually similar
     images.
--   Show previews, paths, sizes and relevant comparison context.
--   Make selection and operation scope explicit.
--   Never preselect visually similar files for deletion.
--   Move to Trash, never silently permanently delete.
+-   Provide configurable Smart Keep rules (`Keep Oldest`, `Keep Newest`,
+    `Keep Highest Resolution`, `Keep Shortest Path`) across Exact and
+    Near-Duplicate groups; never auto-select visually similar files (`ADR-014`).
+-   Highlight differing resolution, file size, modified date, and parent
+    folder in the side-by-side comparison strip and provide a modal
+    zoomable Image Loupe sheet for close inspection.
+-   Move to Trash (never silently permanently delete) with an immediate
+    bottom Undo toast (`"Moved N file(s) to Trash"`) backed by
+    `SafeFileOperationService.restore`.
 
 ### Organizer
 

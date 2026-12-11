@@ -21,7 +21,7 @@ conversational AI or automatic organisation.
 | **M8** | Clean code & modularity refactoring (CLI, `SutraAppStore`, repositories, N+1 removal) | Completed |
 | **M9** | Search UX polish, tags & Smart Collections (`v0.2`) | Completed |
 | **M10** | Safe Organizer apply, exclusion rules, richer formats & stepped onboarding (`v0.3`) | Completed |
-| **M11** | Duplicate UX, scale optimization (`50k+` images) & at-rest security (`v0.4`) | Planned |
+| **M11** | Duplicate UX, scale optimization (`50k+` images) & at-rest security (`v0.4`) | Completed |
 | **M12** | Ask My Files (`?` mode) & hybrid semantic retrieval (`v0.5`) | Planned |
 | **M13** | Clean code governance, Swift 6 profiling & E2E test hardening | Planned |
 

@@ -13,7 +13,7 @@
 | **M8** | Clean Code & Modularity Foundation | Split monoliths (`SutraCommandRunner`, `SutraAppStore`, `SutraRepositories`), eliminate N+1 DB reads, inject protocol seams | Pre-v0.2 | Completed |
 | **M9** | Search UX Polish, Tags & Smart Collections | Highlighted snippets, overlay preview pane, ergonomic shortcuts, tag UI/CLI, Smart Collections, optional AFM query intent | `v0.2` | Completed |
 | **M10** | Safe Organizer Apply, Exclusions & Richer Formats | Hierarchy-aware Organizer with journaled Apply/Undo, per-root exclusion globs, iWork/EML/archive-TOC extraction, stepped Onboarding | `v0.3` | Completed |
-| **M11** | Duplicate UX, Scale & At-Rest Security | LSH/BK-tree image clustering, Smart Keep rules, metadata diff & Undo toast, optional DB encryption & shell completions | `v0.4` | Planned |
+| **M11** | Duplicate UX, Scale & At-Rest Security | LSH image clustering, Smart Keep rules, metadata diff, loupe & Undo toast, DB security hardening & shell completions | `v0.4` | Completed |
 | **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` | Planned |
 | **M13** | Clean Code Governance, Profiling & E2E Test Hardening | Swift 6 concurrency/memory benchmarks, CI complexity/file-size guardrails, full GUI/Overlay/XPC integration & VoiceOver test suites | `v0.5+` / Continuous | Planned |
 
@@ -140,6 +140,8 @@ The v0.1 codebase (`~18,970` lines of Swift) has three high-growth files that co
 ---
 
 ## M11 --- Duplicate UX, Scale Optimization & At-Rest Security (`v0.4`)
+
+**Status:** Completed (`ADR-035`). Replaced the $O(N^2)$ image similarity scan with 4×16-bit LSH + 32 KB bitset clustering (`ImageSimilarityClusterer`), added SQLite `v7` compound/expression indexes and batched `FileContentRepository.findPagesByFileIDs` lookups alongside a `32 MB` LRU decoded-byte budget on `SutraThumbnailLoader`, shipped `DuplicateKeepRule` selection, metadata diff highlights, modal `DuplicateImageLoupeSheet`, and Trash Undo toast backed by `SafeFileOperationService.undoBatch` / `restore`, added `sutra completions zsh|bash|fish`, hardened DB file permissions (`0700`/`0600`), and finalized the SQLite at-rest encryption evaluation in `ADR-035`.
 
 ### 1. Large-Library Performance & Scale (`SutraSimilarity`, `SutraPersistence`)
 - **Sub-Quadratic Image Similarity Clustering:** Replace the $O(N^2)$ pairwise loop in `DuplicateDetectionService.buildImageSimilarityGroups` with multi-table Hamming-bucket / LSH indexing over the 64-bit `dHash` (e.g., 4×16-bit prefix buckets) before computing exact `VNFeaturePrintObservation` distances, scaling cleanly to `50,000+` images.
