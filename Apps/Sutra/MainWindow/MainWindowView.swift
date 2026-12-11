@@ -48,9 +48,52 @@ struct MainWindowView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(MainSidebarSection.allCases, selection: $selection) { section in
-                Label(section.rawValue, systemImage: section.symbolName)
-                    .tag(section)
+            List(selection: $selection) {
+                Section {
+                    ForEach(MainSidebarSection.allCases) { section in
+                        Label(section.rawValue, systemImage: section.symbolName)
+                            .tag(section)
+                    }
+                }
+                if !store.smartCollections.isEmpty {
+                    Section("Smart Collections") {
+                        ForEach(store.smartCollections) { collection in
+                            Button {
+                                Task {
+                                    selection = .search
+                                    await store.openSmartCollection(collection)
+                                }
+                            } label: {
+                                HStack {
+                                    Label(collection.name, systemImage: collection.symbolName)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    if selection == .search
+                                        && store.activeSmartCollectionID == collection.id
+                                    {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption2)
+                                            .foregroundStyle(SutraTheme.copperAccent)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Run Collection") {
+                                    Task {
+                                        selection = .search
+                                        await store.openSmartCollection(collection)
+                                    }
+                                }
+                                Divider()
+                                Button("Delete Collection", role: .destructive) {
+                                    Task { await store.deleteSmartCollection(id: collection.id) }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle(SutraIdentity.productName)
             .navigationSplitViewColumnWidth(min: 205, ideal: 225, max: 280)

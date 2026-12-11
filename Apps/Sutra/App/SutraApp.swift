@@ -28,13 +28,32 @@ struct SutraApp: App {
         }
         .commands {
             CommandGroup(after: .toolbar) {
+                Button("Find in Sutra") {
+                    store.focusSearchField()
+                }
+                .keyboardShortcut("f", modifiers: [.command])
+
                 Button("Toggle Search Overlay") {
                     overlayController.attach(to: store)
                     overlayController.toggle()
                 }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
 
+                Divider()
+
+                ForEach(Array(MainSidebarSection.allCases.enumerated()), id: \.element.id) {
+                    index, section in
+                    Button(section.rawValue) {
+                        store.requestedSidebarSection = section
+                    }
+                    .keyboardShortcut(
+                        KeyEquivalent(Character("\(index + 1)")),
+                        modifiers: [.command]
+                    )
+                }
+
                 if store.preferences.isAppLockEnabled {
+                    Divider()
                     Button("Lock Sutra") {
                         store.lockApp()
                     }

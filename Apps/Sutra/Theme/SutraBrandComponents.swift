@@ -347,20 +347,81 @@ struct SutraAsyncThumbnailView: View {
     }
 }
 
+/// Represents a clickable filter or command suggestion chip in search surfaces.
+struct OperatorChipItem: Identifiable, Equatable {
+    let label: String
+    let insertion: String
+    var id: String { "\(label)|\(insertion)" }
+
+    static func buildChips(
+        roots: [ScanRoot] = [],
+        tags: [TagCountSummary] = [],
+        extensions: [String] = [],
+        includeCommandChip: Bool = false
+    ) -> [OperatorChipItem] {
+        var items: [OperatorChipItem] = []
+        var seenLabels: Set<String> = []
+
+        if let firstExt = extensions.first, !firstExt.isEmpty {
+            let label = "type:\(firstExt)"
+            items.append(OperatorChipItem(label: label, insertion: "\(label) "))
+            seenLabels.insert(label)
+        } else {
+            items.append(OperatorChipItem(label: "type:pdf", insertion: "type:pdf "))
+            seenLabels.insert("type:pdf")
+        }
+
+        if let firstRoot = roots.first {
+            let folderToken =
+                firstRoot.displayName.contains(" ")
+                ? "\"\(firstRoot.displayName)\""
+                : firstRoot.displayName
+            let label = "in:\(firstRoot.displayName)"
+            if seenLabels.insert(label).inserted {
+                items.append(OperatorChipItem(label: label, insertion: "in:\(folderToken) "))
+            }
+        } else {
+            items.append(OperatorChipItem(label: "in:Downloads", insertion: "in:Downloads "))
+            seenLabels.insert("in:Downloads")
+        }
+
+        if let firstTag = tags.first {
+            let label = "tag:\(firstTag.tag)"
+            if seenLabels.insert(label).inserted {
+                items.append(OperatorChipItem(label: label, insertion: "\(label) "))
+            }
+        } else {
+            items.append(
+                OperatorChipItem(label: "after:2026-01-01", insertion: "after:2026-01-01 ")
+            )
+            seenLabels.insert("after:2026-01-01")
+        }
+
+        if includeCommandChip {
+            items.append(OperatorChipItem(label: "> commands", insertion: ">"))
+        }
+        return items
+    }
+}
+
 /// Shared clickable query-operator hint pills reused by Search Overlay and Main Search.
 struct SutraOperatorChipRow: View {
+    var chips: [OperatorChipItem]?
     var includeCommandChip: Bool = false
     let onInsert: (String) -> Void
 
+    private var resolvedChips: [OperatorChipItem] {
+        chips ?? OperatorChipItem.buildChips(includeCommandChip: includeCommandChip)
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            chip("type:pdf ", label: "type:pdf")
-            chip("in:Downloads ", label: "in:Downloads")
-            chip("after:2026-01-01 ", label: "after:2026-01-01")
-            if includeCommandChip {
-                chip(">", label: "> commands")
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(resolvedChips) { item in
+                    chip(item.insertion, label: item.label)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
     }
 

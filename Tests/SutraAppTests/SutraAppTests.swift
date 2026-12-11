@@ -527,4 +527,90 @@ struct SutraAppTests {
         #expect(store.helperStatus.state == .enabled)
         #expect(store.preferences.isBackgroundHelperEnabled)
     }
+
+    @Test("SnippetHighlightFormatting parses bracket highlights and page text matches")
+    func snippetHighlightFormattingTest() {
+        let segments = SnippetHighlightFormatting.parseBracketSegments(
+            "Quarterly [tax] summary and [invoice] 2026 [unclosed"
+        )
+        #expect(segments.filter(\.isHighlighted).map(\.text) == ["tax", "invoice"])
+        #expect(segments.map(\.text).joined() == "Quarterly tax summary and invoice 2026 [unclosed")
+
+        let snippetAttr = SnippetHighlightFormatting.attributedSnippet(from: "Hello [world]!")
+        #expect(String(snippetAttr.characters) == "Hello world!")
+
+        let pageAttr = SnippetHighlightFormatting.attributedPageText(
+            "Invoice alpha and Beta contract",
+            highlightingTerms: ["invoice", "beta"]
+        )
+        #expect(String(pageAttr.characters) == "Invoice alpha and Beta contract")
+    }
+
+    @Test("App store supports tags, Smart Collections, sort order, and NL query interpretation")
+    @MainActor
+    func m9TagsCollectionsAndSearchTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraM9App-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Docs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let alphaURL = folder.appending(path: "alpha.txt")
+        let betaURL = folder.appending(path: "beta.txt")
+        try Data("alpha quarterly budget report".utf8).write(to: alphaURL)
+        try Data("beta invoice receipt summary extended details".utf8).write(to: betaURL)
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: BackgroundHelperController(
+                client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable")
+            )
+        )
+
+        await store.addAndScanFolder(at: folder)
+        #expect(store.activeFileCount == 2)
+        #expect(!store.smartCollections.isEmpty)
+
+        guard let alphaID = store.files.first(where: { $0.file.filename == "alpha.txt" })?.id else {
+            Issue.record("Expected alpha.txt in loaded files")
+            return
+        }
+
+        await store.addTag("finance", toFileIDs: [alphaID])
+        await store.loadInspection(for: alphaID)
+        #expect(store.selectedInspection?.tags.map(\.tag) == ["finance"])
+        #expect(store.operatorChips.contains(where: { $0.label == "tag:finance" }))
+
+        await store.saveSmartCollection(name: "Finance Txt", rawQuery: "tag:finance", rootID: nil)
+        guard let saved = store.smartCollections.first(where: { $0.name == "Finance Txt" }) else {
+            Issue.record("Expected saved Smart Collection")
+            return
+        }
+
+        await store.openSmartCollection(saved)
+        #expect(store.activeSmartCollectionID == saved.id)
+        #expect(store.searchResponse?.results.map(\.file.filename) == ["alpha.txt"])
+
+        store.selectedRootFilterID = nil
+        store.searchQueryText = "type:txt"
+        store.selectedSortOrder = .sizeDescending
+        await store.runSearch()
+        #expect(store.searchResponse?.results.first?.file.filename == "beta.txt")
+
+        store.searchQueryText = "pdf files from last 7 days about invoice"
+        await store.interpretSearchQuery()
+        #expect(store.interpretedQuery != nil)
+        #expect(store.searchQueryText.contains("type:pdf"))
+
+        await store.removeTag("finance", fromFileID: alphaID)
+        #expect(store.selectedInspection?.tags.isEmpty == true)
+
+        await store.deleteSmartCollection(id: saved.id)
+        #expect(!store.smartCollections.contains(where: { $0.id == saved.id }))
+    }
 }

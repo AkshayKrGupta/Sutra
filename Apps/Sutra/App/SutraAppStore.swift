@@ -38,7 +38,10 @@ final class SutraAppStore: AppCoordinatorHost {
             helperController: helperController,
             folderPicker: folderPicker
         )
-        self.search = SearchCoordinator(workspaceActions: workspaceActions)
+        self.search = SearchCoordinator(
+            workspaceActions: workspaceActions,
+            helperController: helperController
+        )
         self.maintenance = DuplicatesOrganizerCoordinator(helperController: helperController)
         self.security = SecurityPreferencesCoordinator(
             storagePaths: storagePaths,
@@ -89,6 +92,10 @@ final class SutraAppStore: AppCoordinatorHost {
         get { search.selectedSearchScope }
         set { search.selectedSearchScope = newValue }
     }
+    var selectedSortOrder: SearchSortOrder {
+        get { search.selectedSortOrder }
+        set { search.selectedSortOrder = newValue }
+    }
     var searchResponse: SearchResponse? {
         get { search.searchResponse }
         set { search.searchResponse = newValue }
@@ -96,6 +103,23 @@ final class SutraAppStore: AppCoordinatorHost {
     var requestedSearchSelectionID: UUID? {
         get { search.requestedSearchSelectionID }
         set { search.requestedSearchSelectionID = newValue }
+    }
+    var requestedMatchedPageNumber: Int? { search.requestedMatchedPageNumber }
+    var smartCollections: [SmartCollection] { search.smartCollections }
+    var activeSmartCollectionID: UUID? {
+        get { search.activeSmartCollectionID }
+        set { search.activeSmartCollectionID = newValue }
+    }
+    var interpretedQuery: InterpretedSearchQuery? { search.interpretedQuery }
+    var isInterpretingQuery: Bool { search.isInterpretingQuery }
+    var searchFocusTrigger: Int { search.searchFocusTrigger }
+    var operatorChips: [OperatorChipItem] {
+        OperatorChipItem.buildChips(
+            roots: locations.roots,
+            tags: search.topTags,
+            extensions: search.topExtensions,
+            includeCommandChip: false
+        )
     }
 
     var duplicateReport: DuplicateAnalysisReport? { maintenance.duplicateReport }
@@ -131,6 +155,14 @@ final class SutraAppStore: AppCoordinatorHost {
 
     // MARK: - Lifecycle & Cross-Coordinator Actions
 
+    func setBackgroundHelperEnabled(_ enabled: Bool) async {
+        await locations.setBackgroundHelperEnabled(
+            enabled,
+            preferences: security.preferences,
+            onSavePreferences: { [weak security] updated in security?.updatePreferences(updated) }
+        )
+    }
+
     func bootstrap() async {
         security.bootstrapState()
         await refreshHelperStatus()
@@ -143,57 +175,35 @@ final class SutraAppStore: AppCoordinatorHost {
         await refreshFromDatabase(fallbackMessage: "Unable to refresh index summary.")
     }
 
-    func refreshHelperStatus() async {
-        await locations.refreshHelperStatus()
-    }
-
-    func setBackgroundHelperEnabled(_ enabled: Bool) async {
-        await locations.setBackgroundHelperEnabled(
-            enabled,
-            preferences: security.preferences,
-            onSavePreferences: { [weak security] updated in
-                security?.updatePreferences(updated)
-            }
-        )
-    }
-
-    func openLoginItemsSettings() {
-        locations.openLoginItemsSettings()
-    }
-
+    func refreshHelperStatus() async { await locations.refreshHelperStatus() }
+    func openLoginItemsSettings() { locations.openLoginItemsSettings() }
     func chooseAndAddFolder() async {
         await locations.chooseAndAddFolder(isIndexingPaused: security.preferences.isIndexingPaused)
     }
-
     func reauthorizeRoot(_ root: ScanRoot) async {
         await locations.reauthorizeRoot(
             root,
             isIndexingPaused: security.preferences.isIndexingPaused
         )
     }
-
     func handleDroppedFolderURLs(_ urls: [URL]) async {
         await locations.handleDroppedFolderURLs(
             urls,
             isIndexingPaused: security.preferences.isIndexingPaused
         )
     }
-
     func addAndScanFolder(at url: URL) async {
         await locations.addAndScanFolder(
             at: url,
             isIndexingPaused: security.preferences.isIndexingPaused
         )
     }
-
     func scanRoot(id: UUID) async {
         await locations.scanRoot(id: id, isIndexingPaused: security.preferences.isIndexingPaused)
     }
-
     func scanAllRoots() async {
         await locations.scanAllRoots(isIndexingPaused: security.preferences.isIndexingPaused)
     }
-
     func retryFailedJobs() async {
         await locations.retryFailedJobs(isIndexingPaused: security.preferences.isIndexingPaused)
     }
@@ -209,39 +219,50 @@ final class SutraAppStore: AppCoordinatorHost {
 
     // MARK: - Search & Inspection
 
-    func reloadFiles(pageSize: Int = 500) async {
-        await search.reloadFiles(pageSize: pageSize)
+    func reloadFiles(pageSize: Int = 500) async { await search.reloadFiles(pageSize: pageSize) }
+    func loadMoreFiles(pageSize: Int = 500) async { await search.loadMoreFiles(pageSize: pageSize) }
+    func runSearch() async { await search.runSearch(roots: locations.roots) }
+    func summaryForFile(id: UUID?) -> IndexedFileSummary? { search.summaryForFile(id: id) }
+    func loadInspection(for fileID: UUID?) async { await search.loadInspection(for: fileID) }
+    func matchedPageForFile(id: UUID?) -> Int? { search.matchedPageForFile(id: id) }
+    func interpretSearchQuery() async {
+        await search.interpretNaturalLanguageQuery(
+            roots: locations.roots,
+            preferences: security.preferences
+        )
     }
 
-    func loadMoreFiles(pageSize: Int = 500) async {
-        await search.loadMoreFiles(pageSize: pageSize)
+    func openSmartCollection(_ collection: SmartCollection) async {
+        await search.openSmartCollection(collection, roots: locations.roots)
+        requestedSidebarSection = .search
     }
 
-    func runSearch() async {
-        await search.runSearch(roots: locations.roots)
+    func saveSmartCollection(
+        name: String,
+        rawQuery: String,
+        symbolName: String = "folder.badge.magnifyingglass",
+        rootID: UUID?
+    ) async {
+        await search.saveSmartCollection(
+            name: name,
+            rawQuery: rawQuery,
+            symbolName: symbolName,
+            rootID: rootID
+        )
     }
 
-    func summaryForFile(id: UUID?) -> IndexedFileSummary? {
-        search.summaryForFile(id: id)
+    func deleteSmartCollection(id: UUID) async { await search.deleteSmartCollection(id: id) }
+    func addTag(_ rawTag: String, toFileIDs fileIDs: [UUID], source: String = "manual") async {
+        await search.addTag(rawTag, toFileIDs: fileIDs, source: source, roots: locations.roots)
     }
-
-    func loadInspection(for fileID: UUID?) async {
-        await search.loadInspection(for: fileID)
+    func removeTag(_ tag: String, fromFileID fileID: UUID) async {
+        await search.removeTag(tag, fromFileID: fileID, roots: locations.roots)
     }
-
-    @discardableResult
-    func revealInFinder(path: String) -> SutraError? {
+    @discardableResult func revealInFinder(path: String) -> SutraError? {
         search.revealInFinder(path: path)
     }
-
-    @discardableResult
-    func openFile(path: String) -> SutraError? {
-        search.openFile(path: path)
-    }
-
-    func copyPathToClipboard(_ path: String) {
-        search.copyPathToClipboard(path)
-    }
+    @discardableResult func openFile(path: String) -> SutraError? { search.openFile(path: path) }
+    func copyPathToClipboard(_ path: String) { search.copyPathToClipboard(path) }
 
     func handoffOverlaySearchToMainWindow(query: String, selectedFileID: UUID?) async {
         search.selectedRootFilterID = nil
@@ -260,6 +281,11 @@ final class SutraAppStore: AppCoordinatorHost {
         search.selectedSearchScope = .all
         search.searchQueryText = query
         requestedSidebarSection = .search
+    }
+
+    func focusSearchField() {
+        requestedSidebarSection = .search
+        search.searchFocusTrigger += 1
     }
 
     func inspectFileInSearch(id: UUID) async {
@@ -303,31 +329,19 @@ final class SutraAppStore: AppCoordinatorHost {
     func analyzeDuplicates(rootID: UUID? = nil, forceRecompute: Bool = false) async {
         await maintenance.analyzeDuplicates(rootID: rootID, forceRecompute: forceRecompute)
     }
-
     func toggleDuplicateSelection(fileID: UUID) {
         maintenance.toggleDuplicateSelection(fileID: fileID)
     }
-
-    func selectNonKeepExactDuplicates() {
-        maintenance.selectNonKeepExactDuplicates()
-    }
-
-    func moveSelectedDuplicatesToTrash() async {
-        await maintenance.moveSelectedDuplicatesToTrash()
-    }
-
+    func selectNonKeepExactDuplicates() { maintenance.selectNonKeepExactDuplicates() }
+    func moveSelectedDuplicatesToTrash() async { await maintenance.moveSelectedDuplicatesToTrash() }
     func restoreJournalEntry(
         _ entry: FileOperationJournalEntry,
         allowCollisionRename: Bool = false
     ) async {
         await maintenance.restoreJournalEntry(entry, allowCollisionRename: allowCollisionRename)
     }
-
     func analyzeOrganizerFolder(rootID: UUID? = nil) async {
-        await maintenance.analyzeOrganizerFolder(
-            rootID: rootID,
-            preferences: security.preferences
-        )
+        await maintenance.analyzeOrganizerFolder(rootID: rootID, preferences: security.preferences)
     }
 
     func resetLocalIndex(includePreferences: Bool = false) async {
@@ -343,10 +357,9 @@ final class SutraAppStore: AppCoordinatorHost {
         }
 
         do {
-            let report = try SutraLocalDataMaintenance.resetLocalData(
+            let message = try AppDatabaseSupport.resetLocalIndexData(
                 storagePaths: storagePaths,
-                includePreferences: includePreferences,
-                apply: true
+                includePreferences: includePreferences
             )
             clearLoadedState()
             search.resetFiltersAndSearch()
@@ -354,10 +367,7 @@ final class SutraAppStore: AppCoordinatorHost {
             if includePreferences {
                 security.resetToDefaults()
             }
-            statusMessage =
-                report.removedPaths.isEmpty
-                ? "Local Sutra index was already empty."
-                : "Cleared Sutra local index and caches. Original user files were not touched."
+            statusMessage = message
         } catch {
             recordError(
                 error,
@@ -382,42 +392,26 @@ final class SutraAppStore: AppCoordinatorHost {
     }
 
     func refreshAllState(using db: SutraDatabase) async throws {
-        let rootFilter = search.selectedRootFilterID
-        let statusFilter = search.selectedStatusFilter
-        let snapshot = try await db.read { conn in
-            let health = try IndexDiagnosticsRepository.fetchSnapshot(on: conn)
-            let roots = try ScanRootRepository.listAll(on: conn)
-            let issues = try ProcessingJobRepository.listJobs(
-                statuses: [.failed, .retryScheduled, .skipped],
-                limit: 50,
-                on: conn
-            )
-            let issueFiles = try IndexedFileRepository.findByFileIDs(
-                issues.map(\.fileID),
-                on: conn
-            )
-            let files = try IndexedFileRepository.listSummaries(
-                rootID: rootFilter,
-                status: statusFilter,
-                limit: 501,
-                offset: 0,
-                on: conn
-            )
-            let sessions = try ScanSessionRepository.listRecent(limit: 25, on: conn)
-            let journal = try FileOperationJournalRepository.listRecent(limit: 50, on: conn)
-            return (health, roots, issues, issueFiles, files, sessions, journal)
-        }
-
-        locations.applySnapshot(
-            health: snapshot.0,
-            roots: snapshot.1,
-            issues: snapshot.2,
-            issueFiles: snapshot.3,
-            sessions: snapshot.5
+        let snapshot = try await AppDatabaseSupport.loadStateSnapshot(
+            using: db,
+            storagePaths: storagePaths,
+            rootFilter: search.selectedRootFilterID,
+            statusFilter: search.selectedStatusFilter
         )
-        search.applyLoadedFiles(snapshot.4)
-        maintenance.operationJournal = snapshot.6
-
+        locations.applySnapshot(
+            health: snapshot.health,
+            roots: snapshot.roots,
+            issues: snapshot.issues,
+            issueFiles: snapshot.issueFiles,
+            sessions: snapshot.sessions
+        )
+        search.applyLoadedFiles(snapshot.files)
+        search.applyAuxiliaryMetadata(
+            collections: snapshot.smartCollections,
+            tags: snapshot.topTags,
+            extensions: snapshot.topExtensions
+        )
+        maintenance.operationJournal = snapshot.journal
         if !search.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             await runSearch()
         }
@@ -428,22 +422,18 @@ final class SutraAppStore: AppCoordinatorHost {
         search.clearForDatabaseEmpty()
     }
 
-    func recordError(
-        _ error: Error,
-        fallbackCode: SutraErrorCode,
-        fallbackMessage: String
-    ) {
+    func recordError(_ error: Error, fallbackCode: SutraErrorCode, fallbackMessage: String) {
         if let sutraError = error as? SutraError {
             errorMessage = sutraError.userMessage
             logger.error(sutraError)
-        } else {
-            let wrapped = SutraError(
-                code: fallbackCode,
-                userMessage: "\(fallbackMessage) (\(error.localizedDescription))",
-                diagnosticDetail: String(describing: error)
-            )
-            errorMessage = wrapped.userMessage
-            logger.error(wrapped)
+            return
         }
+        let wrapped = SutraError(
+            code: fallbackCode,
+            userMessage: "\(fallbackMessage) (\(error.localizedDescription))",
+            diagnosticDetail: String(describing: error)
+        )
+        errorMessage = wrapped.userMessage
+        logger.error(wrapped)
     }
 }

@@ -96,7 +96,7 @@ struct FileResultRow: View {
                     .truncationMode(.middle)
 
                 if let snippet, !snippet.isEmpty {
-                    Text(snippet)
+                    Text(SnippetHighlightFormatting.attributedSnippet(from: snippet))
                         .font(.caption)
                         .foregroundStyle(.primary.opacity(0.85))
                         .lineLimit(2)
@@ -135,5 +135,92 @@ struct FileResultRow: View {
                 ByteCountFormatter.string(fromByteCount: file.sizeBytes, countStyle: .file))
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Parses FTS5 `[match]` bracket markers and query terms into accessible `AttributedString` highlights.
+enum SnippetHighlightFormatting {
+    struct Segment: Equatable {
+        let text: String
+        let isHighlighted: Bool
+    }
+
+    /// Parses `[token]` highlight markers emitted by `SearchIndexRepository` without dropping literal text.
+    static func parseBracketSegments(_ raw: String) -> [Segment] {
+        var segments: [Segment] = []
+        var cursor = raw.startIndex
+
+        while let openIndex = raw[cursor...].firstIndex(of: "[") {
+            let afterOpen = raw.index(after: openIndex)
+            if let closeIndex = raw[afterOpen...].firstIndex(of: "]"),
+                closeIndex > afterOpen
+            {
+                let token = String(raw[afterOpen..<closeIndex])
+                if !token.contains("["), !token.contains("\n") {
+                    if openIndex > cursor {
+                        segments.append(
+                            Segment(text: String(raw[cursor..<openIndex]), isHighlighted: false)
+                        )
+                    }
+                    segments.append(Segment(text: token, isHighlighted: true))
+                    cursor = raw.index(after: closeIndex)
+                    continue
+                }
+            }
+            let nextCursor = raw.index(after: openIndex)
+            segments.append(Segment(text: String(raw[cursor..<nextCursor]), isHighlighted: false))
+            cursor = nextCursor
+        }
+
+        if cursor < raw.endIndex {
+            segments.append(Segment(text: String(raw[cursor..<raw.endIndex]), isHighlighted: false))
+        }
+        return segments
+    }
+
+    static func attributedSnippet(
+        from rawSnippet: String,
+        highlightColor: Color = SutraTheme.copperAccent
+    ) -> AttributedString {
+        let segments = parseBracketSegments(rawSnippet)
+        var result = AttributedString()
+        for segment in segments {
+            var part = AttributedString(segment.text)
+            if segment.isHighlighted {
+                part.foregroundColor = highlightColor
+                part.inlinePresentationIntent = .stronglyEmphasized
+            }
+            result.append(part)
+        }
+        return result
+    }
+
+    static func attributedPageText(
+        _ text: String,
+        highlightingTerms terms: [String],
+        highlightColor: Color = SutraTheme.copperAccent
+    ) -> AttributedString {
+        var attributed = AttributedString(text)
+        let normalizedTerms =
+            terms
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.count >= 2 }
+        guard !normalizedTerms.isEmpty else { return attributed }
+
+        let lowerText = text.lowercased()
+        for term in normalizedTerms {
+            let lowerTerm = term.lowercased()
+            var searchStart = lowerText.startIndex
+            while let range = lowerText.range(
+                of: lowerTerm, range: searchStart..<lowerText.endIndex)
+            {
+                if let attrRange = Range(range, in: attributed) {
+                    attributed[attrRange].foregroundColor = highlightColor
+                    attributed[attrRange].inlinePresentationIntent = .stronglyEmphasized
+                }
+                searchStart = range.upperBound
+            }
+        }
+        return attributed
     }
 }

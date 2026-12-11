@@ -1,31 +1,58 @@
+import SutraConfiguration
 import SutraCore
+import SutraIntelligence
 import SwiftUI
 
 struct FilesMetadataView: View {
     @Bindable var store: SutraAppStore
     var onNavigate: (MainSidebarSection) -> Void = { _ in }
-    @State private var selectedFileID: UUID?
+    @State private var selectedFileIDs: Set<UUID> = []
+    @State private var primarySelectedID: UUID?
     @State private var quickLookService = QuickLookService()
+    @State private var isSaveCollectionPresented = false
+    @State private var newCollectionName = ""
+    @State private var newCollectionSymbol = "folder.badge.magnifyingglass"
+    @State private var batchTagText = ""
     @FocusState private var isResultsListFocused: Bool
+    @FocusState private var isSearchFieldFocused: Bool
+
+    private var trimmedQuery: String {
+        store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     private var isShowingSearchResults: Bool {
-        !store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && store.searchResponse != nil
+        !trimmedQuery.isEmpty && store.searchResponse != nil
     }
 
     private var selectedSummary: IndexedFileSummary? {
-        store.summaryForFile(id: selectedFileID)
+        guard selectedFileIDs.count <= 1 else { return nil }
+        return store.summaryForFile(id: primarySelectedID ?? selectedFileIDs.first)
+    }
+
+    private var highlightTerms: [String] {
+        guard let query = store.searchResponse?.query else { return [] }
+        return query.terms + query.phraseTerms
+    }
+
+    private var canShowInterpretButton: Bool {
+        !trimmedQuery.isEmpty
+            && store.preferences.isOnDeviceAIEnabled
+            && RuntimeCapabilityChecker.appleFoundationModelsStatus() == .available
     }
 
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
                 searchHeaderBar
+                if let interpreted = store.interpretedQuery {
+                    SearchInterpretedQueryBanner(interpreted: interpreted)
+                }
                 Divider()
                 filterBar
-                if store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    SutraOperatorChipRow { insertion in
+                if trimmedQuery.isEmpty {
+                    SutraOperatorChipRow(chips: store.operatorChips) { insertion in
                         store.searchQueryText = insertion
+                        isSearchFieldFocused = true
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -33,43 +60,36 @@ struct FilesMetadataView: View {
                 }
                 Divider()
                 resultsContent
-            }
-            .frame(minWidth: 340)
-
-            if let selected = selectedSummary {
-                FileDetailPane(
-                    summary: selected,
-                    inspection: store.selectedInspection,
-                    onOpenFile: {
-                        store.openFile(path: selected.file.path)
-                    },
-                    onQuickLook: {
-                        if let error = quickLookService.togglePreview(forPath: selected.file.path) {
-                            store.errorMessage = error.userMessage
-                        }
-                    },
-                    onRevealInFinder: {
-                        store.revealInFinder(path: selected.file.path)
-                    },
-                    onCopyPath: {
-                        store.copyPathToClipboard(selected.file.path)
-                    }
-                )
-                .frame(minWidth: 300, idealWidth: 380)
-            } else {
-                ContentUnavailableView(
-                    "Select a File",
-                    systemImage: "sidebar.right",
-                    description: Text(
-                        "Choose a file to inspect its stored metadata, extracted text, and OCR provenance."
+                if selectedFileIDs.count > 1 {
+                    Divider()
+                    SearchBatchSelectionBar(
+                        selectedCount: selectedFileIDs.count,
+                        batchTagText: $batchTagText,
+                        onApplyTag: {
+                            let tag = batchTagText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !tag.isEmpty else { return }
+                            let ids = Array(selectedFileIDs)
+                            batchTagText = ""
+                            Task { await store.addTag(tag, toFileIDs: ids) }
+                        },
+                        onCopyPaths: {
+                            let paths = selectedFileIDs.compactMap {
+                                store.summaryForFile(id: $0)?.file.path
+                            }
+                            if !paths.isEmpty {
+                                store.copyPathToClipboard(paths.joined(separator: "\n"))
+                            }
+                        },
+                        onClear: { selectedFileIDs.removeAll() }
                     )
-                )
-                .frame(minWidth: 280, idealWidth: 360)
+                }
             }
+            .frame(minWidth: 360)
+
+            detailPane
         }
         .task(id: searchTaskKey) {
-            let trimmed = store.searchQueryText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
+            if !trimmedQuery.isEmpty {
                 try? await Task.sleep(for: .milliseconds(150))
                 guard !Task.isCancelled else { return }
             }
@@ -81,26 +101,113 @@ struct FilesMetadataView: View {
         .onChange(of: store.selectedStatusFilter) {
             Task { await store.reloadFiles() }
         }
-        .onChange(of: selectedFileID) {
-            Task { await store.loadInspection(for: selectedFileID) }
+        .onChange(of: selectedFileIDs) { _, updated in
+            if updated.count == 1, let onlyID = updated.first {
+                primarySelectedID = onlyID
+                Task { await store.loadInspection(for: onlyID) }
+            } else if updated.isEmpty {
+                primarySelectedID = nil
+                Task { await store.loadInspection(for: nil) }
+            } else {
+                primarySelectedID = nil
+            }
         }
         .onAppear {
             applyRequestedSelectionIfNeeded()
+            if store.searchFocusTrigger > 0 {
+                isSearchFieldFocused = true
+            }
         }
         .onChange(of: store.requestedSearchSelectionID) {
             applyRequestedSelectionIfNeeded()
         }
+        .onChange(of: store.searchFocusTrigger) {
+            isSearchFieldFocused = true
+        }
+        .sheet(isPresented: $isSaveCollectionPresented) {
+            SaveSmartCollectionSheet(
+                name: $newCollectionName,
+                symbolName: $newCollectionSymbol,
+                queryPreview: trimmedQuery,
+                onSave: {
+                    let savedName = newCollectionName
+                    let savedSymbol = newCollectionSymbol
+                    isSaveCollectionPresented = false
+                    Task {
+                        await store.saveSmartCollection(
+                            name: savedName,
+                            rawQuery: trimmedQuery,
+                            symbolName: savedSymbol,
+                            rootID: store.selectedRootFilterID
+                        )
+                    }
+                },
+                onCancel: {
+                    isSaveCollectionPresented = false
+                }
+            )
+        }
         .navigationTitle("Search")
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if selectedFileIDs.count > 1 {
+            ContentUnavailableView(
+                "\(selectedFileIDs.count) Files Selected",
+                systemImage: "square.stack.3d.up",
+                description: Text("Use the bottom bar to apply a tag or copy all selected paths.")
+            )
+            .frame(minWidth: 280, idealWidth: 360)
+        } else if let selected = selectedSummary {
+            FileDetailPane(
+                summary: selected,
+                inspection: store.selectedInspection,
+                matchedPageNumber: store.matchedPageForFile(id: selected.id),
+                highlightTerms: highlightTerms,
+                onOpenFile: {
+                    store.openFile(path: selected.file.path)
+                },
+                onQuickLook: {
+                    if let error = quickLookService.togglePreview(forPath: selected.file.path) {
+                        store.errorMessage = error.userMessage
+                    }
+                },
+                onRevealInFinder: {
+                    store.revealInFinder(path: selected.file.path)
+                },
+                onCopyPath: {
+                    store.copyPathToClipboard(selected.file.path)
+                },
+                onAddTag: { tag, source in
+                    await store.addTag(tag, toFileIDs: [selected.id], source: source)
+                },
+                onRemoveTag: { tag in
+                    await store.removeTag(tag, fromFileID: selected.id)
+                }
+            )
+            .frame(minWidth: 300, idealWidth: 380)
+        } else {
+            ContentUnavailableView(
+                "Select a File",
+                systemImage: "sidebar.right",
+                description: Text(
+                    "Choose a file to inspect its tags, cached insights, metadata, and extracted text."
+                )
+            )
+            .frame(minWidth: 280, idealWidth: 360)
+        }
     }
 
     private func applyRequestedSelectionIfNeeded() {
         guard let requestedID = store.requestedSearchSelectionID else { return }
-        selectedFileID = requestedID
+        selectedFileIDs = [requestedID]
+        primarySelectedID = requestedID
         store.requestedSearchSelectionID = nil
     }
 
     private var searchTaskKey: String {
-        "\(store.searchQueryText)|\(store.selectedSearchScope.rawValue)|\(store.selectedRootFilterID?.uuidString ?? "all")"
+        "\(store.searchQueryText)|\(store.selectedSearchScope.rawValue)|\(store.selectedSortOrder.rawValue)|\(store.selectedRootFilterID?.uuidString ?? "all")"
     }
 
     private var searchHeaderBar: some View {
@@ -109,12 +216,29 @@ struct FilesMetadataView: View {
                 .foregroundStyle(.secondary)
 
             TextField(
-                "Search filenames, text, OCR, type:pdf, in:Downloads, after:2026-01-01…",
+                "Search filenames, text, OCR, type:pdf, tag:invoice, in:Downloads…",
                 text: $store.searchQueryText
             )
             .textFieldStyle(.plain)
+            .focused($isSearchFieldFocused)
             .onSubmit {
                 Task { await store.runSearch() }
+            }
+
+            if canShowInterpretButton {
+                Button {
+                    Task { await store.interpretSearchQuery() }
+                } label: {
+                    if store.isInterpretingQuery {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Interpret", systemImage: "sparkles")
+                            .font(.caption)
+                    }
+                }
+                .controlSize(.small)
+                .disabled(store.isInterpretingQuery)
+                .help("Translate natural language into structured search filters")
             }
 
             if store.isSearching {
@@ -124,6 +248,7 @@ struct FilesMetadataView: View {
                 Button {
                     store.searchQueryText = ""
                     store.searchResponse = nil
+                    store.activeSmartCollectionID = nil
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
@@ -138,14 +263,14 @@ struct FilesMetadataView: View {
     }
 
     private var filterBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Picker("Scope", selection: $store.selectedSearchScope) {
                 Text("All Fields").tag(SearchSourceScope.all)
                 Text("Filename").tag(SearchSourceScope.filename)
                 Text("Content").tag(SearchSourceScope.content)
                 Text("OCR Text").tag(SearchSourceScope.ocr)
             }
-            .frame(maxWidth: 140)
+            .frame(maxWidth: 130)
 
             Picker("Location", selection: $store.selectedRootFilterID) {
                 Text("All Locations").tag(UUID?.none)
@@ -153,9 +278,16 @@ struct FilesMetadataView: View {
                     Text(root.displayName).tag(UUID?.some(root.id))
                 }
             }
-            .frame(maxWidth: 180)
+            .frame(maxWidth: 160)
 
-            if !isShowingSearchResults {
+            if isShowingSearchResults {
+                Picker("Sort", selection: $store.selectedSortOrder) {
+                    ForEach(SearchSortOrder.allCases) { order in
+                        Text(order.displayName).tag(order)
+                    }
+                }
+                .frame(maxWidth: 165)
+            } else {
                 Picker("Status", selection: $store.selectedStatusFilter) {
                     Text("All Statuses").tag(FileStatus?.none)
                     Text("Active").tag(FileStatus?.some(.active))
@@ -163,7 +295,16 @@ struct FilesMetadataView: View {
                     Text("Inaccessible").tag(FileStatus?.some(.inaccessible))
                     Text("Trashed").tag(FileStatus?.some(.trashed))
                 }
-                .frame(maxWidth: 140)
+                .frame(maxWidth: 135)
+            }
+
+            if !trimmedQuery.isEmpty {
+                Button("Save Collection…") {
+                    newCollectionName = ""
+                    newCollectionSymbol = "folder.badge.magnifyingglass"
+                    isSaveCollectionPresented = true
+                }
+                .controlSize(.small)
             }
 
             Spacer()
@@ -199,10 +340,12 @@ struct FilesMetadataView: View {
                 ContentUnavailableView {
                     Label("No Matching Files", systemImage: "magnifyingglass")
                 } description: {
-                    Text("Try broader keywords or adjust type:, in:, after:, or scope filters.")
+                    Text(
+                        "Try broader keywords or adjust type:, tag:, in:, after:, or scope filters."
+                    )
                 }
             } else {
-                List(response.results, selection: $selectedFileID) { hit in
+                List(response.results, selection: $selectedFileIDs) { hit in
                     FileResultRow(
                         file: hit.file,
                         snippet: hit.snippet,
@@ -211,16 +354,12 @@ struct FilesMetadataView: View {
                     )
                     .tag(hit.file.id)
                     .contextMenu {
-                        fileContextMenu(for: hit.file)
+                        contextMenu(for: hit.file)
                     }
                 }
                 .focused($isResultsListFocused)
-                .onKeyPress(.space) {
-                    handleListQuickLook()
-                }
-                .onKeyPress(.return) {
-                    handleListOpen()
-                }
+                .onKeyPress(.space) { handleListQuickLook() }
+                .onKeyPress(.return) { handleListOpen() }
             }
         } else if store.files.isEmpty {
             ContentUnavailableView {
@@ -239,7 +378,7 @@ struct FilesMetadataView: View {
             }
         } else {
             VStack(spacing: 0) {
-                List(store.files, selection: $selectedFileID) { summary in
+                List(store.files, selection: $selectedFileIDs) { summary in
                     FileResultRow(
                         file: summary.file,
                         snippet: nil,
@@ -248,65 +387,44 @@ struct FilesMetadataView: View {
                     )
                     .tag(summary.id)
                     .contextMenu {
-                        fileContextMenu(for: summary.file)
+                        contextMenu(for: summary.file)
                     }
                 }
                 .focused($isResultsListFocused)
-                .onKeyPress(.space) {
-                    handleListQuickLook()
-                }
-                .onKeyPress(.return) {
-                    handleListOpen()
-                }
+                .onKeyPress(.space) { handleListQuickLook() }
+                .onKeyPress(.return) { handleListOpen() }
 
                 if store.hasMoreFiles {
                     Divider()
-                    HStack {
-                        Text(
-                            store.selectedRootFilterID == nil && store.selectedStatusFilter == nil
-                                ? "Showing \(store.files.count) of \(store.activeFileCount) prepared files"
-                                : "Showing \(store.files.count) files"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        Spacer()
-                        Button(store.isLoadingMoreFiles ? "Loading…" : "Load More") {
-                            Task { await store.loadMoreFiles() }
-                        }
-                        .controlSize(.small)
-                        .disabled(store.isLoadingMoreFiles)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.bar)
+                    SearchLoadMoreBar(
+                        shownCount: store.files.count,
+                        totalActiveCount: store.activeFileCount,
+                        showsPreparedRatio: store.selectedRootFilterID == nil
+                            && store.selectedStatusFilter == nil,
+                        isLoadingMore: store.isLoadingMoreFiles,
+                        onLoadMore: { Task { await store.loadMoreFiles() } }
+                    )
                 }
             }
         }
     }
 
-    @ViewBuilder
-    private func fileContextMenu(for file: IndexedFile) -> some View {
-        Button("Open") {
-            _ = store.openFile(path: file.path)
-        }
-        Button("Quick Look") {
-            if let error = quickLookService.togglePreview(forPath: file.path) {
-                store.errorMessage = error.userMessage
-            }
-        }
-        Button("Reveal in Finder") {
-            _ = store.revealInFinder(path: file.path)
-        }
-        Divider()
-        Button("Copy Path") {
-            store.copyPathToClipboard(file.path)
-        }
+    private func contextMenu(for file: IndexedFile) -> some View {
+        SearchFileContextMenu(
+            file: file,
+            onOpen: { _ = store.openFile(path: file.path) },
+            onQuickLook: {
+                if let error = quickLookService.togglePreview(forPath: file.path) {
+                    store.errorMessage = error.userMessage
+                }
+            },
+            onRevealInFinder: { _ = store.revealInFinder(path: file.path) },
+            onCopyPath: { store.copyPathToClipboard(file.path) }
+        )
     }
 
     private func handleListQuickLook() -> KeyPress.Result {
-        guard isResultsListFocused, let selected = selectedSummary else {
-            return .ignored
-        }
+        guard isResultsListFocused, let selected = selectedSummary else { return .ignored }
         if let error = quickLookService.togglePreview(forPath: selected.file.path) {
             store.errorMessage = error.userMessage
         }
@@ -314,160 +432,8 @@ struct FilesMetadataView: View {
     }
 
     private func handleListOpen() -> KeyPress.Result {
-        guard isResultsListFocused, let selected = selectedSummary else {
-            return .ignored
-        }
+        guard isResultsListFocused, let selected = selectedSummary else { return .ignored }
         _ = store.openFile(path: selected.file.path)
         return .handled
-    }
-}
-
-private struct FileDetailPane: View {
-    let summary: IndexedFileSummary
-    let inspection: FileInspectionDetail?
-    let onOpenFile: () -> Void
-    let onQuickLook: () -> Void
-    let onRevealInFinder: () -> Void
-    let onCopyPath: () -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: SearchMatchFormatting.fileSymbolName(for: summary.file))
-                        .font(.title2)
-                        .foregroundStyle(SutraTheme.copperAccent)
-                        .frame(width: 28)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(summary.file.filename)
-                            .font(.title3.weight(.semibold))
-                        Text(summary.metadata?.localizedKind ?? summary.file.uti)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-
-                HStack(spacing: 8) {
-                    Button("Open", action: onOpenFile)
-                        .buttonStyle(.borderedProminent)
-                    Button("Quick Look", action: onQuickLook)
-                    Button("Reveal in Finder", action: onRevealInFinder)
-                    Button("Copy Path", action: onCopyPath)
-                }
-                .controlSize(.small)
-
-                Divider()
-
-                metadataRow("Status", summary.file.status.rawValue)
-                metadataRow("Path", summary.file.path, monospaced: true)
-                metadataRow(
-                    "Size",
-                    ByteCountFormatter.string(
-                        fromByteCount: summary.file.sizeBytes,
-                        countStyle: .file
-                    )
-                )
-                metadataRow("UTI", summary.file.uti, monospaced: true)
-                if let modified = summary.file.modifiedAt {
-                    metadataRow(
-                        "Modified",
-                        modified.formatted(date: .abbreviated, time: .shortened)
-                    )
-                }
-                if let created = summary.file.createdAt {
-                    metadataRow(
-                        "Created",
-                        created.formatted(date: .abbreviated, time: .shortened)
-                    )
-                }
-                metadataRow(
-                    "Revision Token",
-                    summary.file.identity.revisionToken,
-                    monospaced: true
-                )
-                metadataRow(
-                    "System Identity",
-                    summary.file.identity.hasPersistentSystemIdentity
-                        ? "Volume + Resource ID stored"
-                        : "Path-based fallback"
-                )
-                metadataRow("Internal ID", summary.file.id.uuidString, monospaced: true)
-
-                if let content = inspection?.content {
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Extracted Content")
-                            .font(.headline)
-                        Text(
-                            "\(content.status.rawValue.capitalized) • \(content.pageCount) page(s) • \(content.characterCount) characters (\(content.extractorID))"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                        if !content.warnings.isEmpty {
-                            ForEach(content.warnings, id: \.self) { warning in
-                                Label(warning, systemImage: "exclamationmark.triangle")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-
-                        if let pages = inspection?.pages, !pages.isEmpty {
-                            ForEach(pages.prefix(8)) { page in
-                                GroupBox {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
-                                            Text(page.label ?? "Page \(page.pageNumber)")
-                                                .font(.caption.weight(.semibold))
-                                            Spacer()
-                                            Text(pageProvenanceLabel(page))
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Text(
-                                            page.text.isEmpty
-                                                ? "(No readable text on this page)"
-                                                : String(page.text.prefix(600))
-                                        )
-                                        .font(.callout)
-                                        .textSelection(.enabled)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(16)
-        }
-    }
-
-    private func pageProvenanceLabel(_ page: FilePageRecord) -> String {
-        var parts = [page.sourceKind.rawValue]
-        if let level = page.recognitionLevel {
-            parts.append("OCR:\(level)")
-        }
-        if let lang = page.detectedLanguage {
-            parts.append(lang)
-        }
-        return parts.joined(separator: " • ")
-    }
-
-    @ViewBuilder
-    private func metadataRow(
-        _ label: String, _ value: String, monospaced: Bool = false
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(monospaced ? .system(.caption, design: .monospaced) : .callout)
-                .textSelection(.enabled)
-        }
     }
 }

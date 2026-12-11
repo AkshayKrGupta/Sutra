@@ -49,6 +49,9 @@
 		AA0000010000000000000040 /* SearchCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000040 /* SearchCoordinator.swift */; };
 		AA0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift */; };
 		AA0000010000000000000042 /* SecurityPreferencesCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000042 /* SecurityPreferencesCoordinator.swift */; };
+		AA0000010000000000000043 /* FileDetailPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000044 /* FileDetailPane.swift */; };
+		AA0000010000000000000044 /* SearchCoordinator+Curation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000045 /* SearchCoordinator+Curation.swift */; };
+		AA0000010000000000000045 /* SearchSupportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000046 /* SearchSupportViews.swift */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000011 /* BackgroundHelperRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000025 /* BackgroundHelperRuntime.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
@@ -186,6 +189,9 @@
 		BB0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesOrganizerCoordinator.swift; sourceTree = "<group>"; };
 		BB0000010000000000000042 /* SecurityPreferencesCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityPreferencesCoordinator.swift; sourceTree = "<group>"; };
 		BB0000010000000000000043 /* TagCollectionsCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagCollectionsCommands.swift; sourceTree = "<group>"; };
+		BB0000010000000000000044 /* FileDetailPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDetailPane.swift; sourceTree = "<group>"; };
+		BB0000010000000000000045 /* SearchCoordinator+Curation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SearchCoordinator+Curation.swift"; sourceTree = "<group>"; };
+		BB0000010000000000000046 /* SearchSupportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchSupportViews.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -320,6 +326,7 @@
 			children = (
 				BB0000010000000000000039 /* LocationsCoordinator.swift */,
 				BB0000010000000000000040 /* SearchCoordinator.swift */,
+				BB0000010000000000000045 /* SearchCoordinator+Curation.swift */,
 				BB0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift */,
 				BB0000010000000000000042 /* SecurityPreferencesCoordinator.swift */,
 			);
@@ -387,6 +394,8 @@
 			children = (
 				BB0000010000000000000012 /* FilesMetadataView.swift */,
 				BB0000010000000000000015 /* FileResultRow.swift */,
+				BB0000010000000000000044 /* FileDetailPane.swift */,
+				BB0000010000000000000046 /* SearchSupportViews.swift */,
 			);
 			path = Search;
 			sourceTree = "<group>";
@@ -744,6 +753,9 @@
 				AA0000010000000000000040 /* SearchCoordinator.swift in Sources */,
 				AA0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift in Sources */,
 				AA0000010000000000000042 /* SecurityPreferencesCoordinator.swift in Sources */,
+				AA0000010000000000000043 /* FileDetailPane.swift in Sources */,
+				AA0000010000000000000044 /* SearchCoordinator+Curation.swift in Sources */,
+				AA0000010000000000000045 /* SearchSupportViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
