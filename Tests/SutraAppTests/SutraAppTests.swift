@@ -421,4 +421,110 @@ struct SutraAppTests {
                 atPath: dropFolder.appending(path: "a.txt").path(percentEncoded: false))
         )
     }
+
+    @Test(
+        "App store delegates folder picking, workspace actions, and helper control through protocol seams"
+    )
+    @MainActor
+    func coordinatorProtocolSeamsUnitTest() async throws {
+        @MainActor
+        final class MockFolderPicker: FolderPickerServicing {
+            var nextURL: URL?
+            private(set) var prompts: [String] = []
+            func chooseDirectory(prompt: String, message: String, directoryURL: URL?) -> URL? {
+                prompts.append(prompt)
+                return nextURL
+            }
+        }
+
+        @MainActor
+        final class MockWorkspaceActions: WorkspaceFileActionServicing {
+            var existingPaths: Set<String> = []
+            var openResult = true
+            private(set) var openedURLs: [URL] = []
+            private(set) var revealedURLs: [URL] = []
+            private(set) var copiedStrings: [String] = []
+
+            func fileExists(atPath path: String) -> Bool {
+                existingPaths.contains(path)
+            }
+            func openFile(at url: URL) -> Bool {
+                openedURLs.append(url)
+                return openResult
+            }
+            func revealInFinder(urls: [URL]) {
+                revealedURLs.append(contentsOf: urls)
+            }
+            func copyToClipboard(_ string: String) {
+                copiedStrings.append(string)
+            }
+        }
+
+        struct MockHelperController: BackgroundHelperControlling {
+            let client: SutraXPCClient
+            let status: HelperStatusDetail
+
+            func currentStatus() async -> HelperStatusDetail { status }
+            func setEnabled(_ enabled: Bool) async throws -> HelperStatusDetail {
+                HelperStatusDetail(
+                    state: enabled ? .enabled : .unavailable,
+                    requiresSystemSettingsApproval: false,
+                    statusSummary: enabled ? "Enabled" : "Disabled"
+                )
+            }
+            @MainActor func openLoginItemsSettings() {}
+        }
+
+        let base = FileManager.default.temporaryDirectory
+            .appending(
+                path: "SutraCoordinatorSeams-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Sample", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let fileURL = folder.appending(path: "note.txt")
+        try Data("protocol seam verification".utf8).write(to: fileURL)
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let picker = MockFolderPicker()
+        picker.nextURL = folder
+        let workspace = MockWorkspaceActions()
+        workspace.existingPaths.insert(fileURL.path(percentEncoded: false))
+        let helper = MockHelperController(
+            client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable"),
+            status: HelperStatusDetail(
+                state: .unavailable,
+                requiresSystemSettingsApproval: false,
+                statusSummary: "Mock unavailable"
+            )
+        )
+
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: helper,
+            folderPicker: picker,
+            workspaceActions: workspace
+        )
+
+        await store.chooseAndAddFolder()
+        #expect(picker.prompts == ["Choose Folder"])
+        #expect(store.roots.count == 1)
+        #expect(store.activeFileCount == 1)
+
+        let filePath = fileURL.path(percentEncoded: false)
+        #expect(store.openFile(path: filePath) == nil)
+        #expect(workspace.openedURLs == [fileURL])
+        #expect(store.revealInFinder(path: filePath) == nil)
+        #expect(workspace.revealedURLs == [fileURL])
+        store.copyPathToClipboard(filePath)
+        #expect(workspace.copiedStrings == [filePath])
+
+        await store.setBackgroundHelperEnabled(true)
+        #expect(store.helperStatus.state == .enabled)
+        #expect(store.preferences.isBackgroundHelperEnabled)
+    }
 }

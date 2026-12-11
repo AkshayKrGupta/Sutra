@@ -43,6 +43,12 @@
 		AA0000010000000000000034 /* SutraFileOperations in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000011 /* SutraFileOperations */; };
 		AA0000010000000000000035 /* SutraIntelligence in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000012 /* SutraIntelligence */; };
 		AA0000010000000000000036 /* SutraAuthentication in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000013 /* SutraAuthentication */; };
+		AA0000010000000000000037 /* AppEnvironmentProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000037 /* AppEnvironmentProtocols.swift */; };
+		AA0000010000000000000038 /* AppStoreSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000038 /* AppStoreSupport.swift */; };
+		AA0000010000000000000039 /* LocationsCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000039 /* LocationsCoordinator.swift */; };
+		AA0000010000000000000040 /* SearchCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000040 /* SearchCoordinator.swift */; };
+		AA0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift */; };
+		AA0000010000000000000042 /* SecurityPreferencesCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000042 /* SecurityPreferencesCoordinator.swift */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000011 /* BackgroundHelperRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000025 /* BackgroundHelperRuntime.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
@@ -172,6 +178,12 @@
 		BB0000010000000000000034 /* DuplicatesOrganizeCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesOrganizeCommands.swift; sourceTree = "<group>"; };
 		BB0000010000000000000035 /* TrashRestoreHistoryCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrashRestoreHistoryCommands.swift; sourceTree = "<group>"; };
 		BB0000010000000000000036 /* PreferencesMaintenanceCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesMaintenanceCommands.swift; sourceTree = "<group>"; };
+		BB0000010000000000000037 /* AppEnvironmentProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironmentProtocols.swift; sourceTree = "<group>"; };
+		BB0000010000000000000038 /* AppStoreSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreSupport.swift; sourceTree = "<group>"; };
+		BB0000010000000000000039 /* LocationsCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationsCoordinator.swift; sourceTree = "<group>"; };
+		BB0000010000000000000040 /* SearchCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchCoordinator.swift; sourceTree = "<group>"; };
+		BB0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesOrganizerCoordinator.swift; sourceTree = "<group>"; };
+		BB0000010000000000000042 /* SecurityPreferencesCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityPreferencesCoordinator.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -294,8 +306,22 @@
 			children = (
 				BB0000010000000000000001 /* SutraApp.swift */,
 				BB0000010000000000000009 /* SutraAppStore.swift */,
+				BB0000010000000000000037 /* AppEnvironmentProtocols.swift */,
+				BB0000010000000000000038 /* AppStoreSupport.swift */,
+				GG0000010000000000000018 /* Coordinators */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		GG0000010000000000000018 /* Coordinators */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000039 /* LocationsCoordinator.swift */,
+				BB0000010000000000000040 /* SearchCoordinator.swift */,
+				BB0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift */,
+				BB0000010000000000000042 /* SecurityPreferencesCoordinator.swift */,
+			);
+			path = Coordinators;
 			sourceTree = "<group>";
 		};
 		GG0000010000000000000007 /* Features */ = {
@@ -709,6 +735,12 @@
 				AA0000010000000000000030 /* DuplicatesView.swift in Sources */,
 				AA0000010000000000000031 /* OrganizerView.swift in Sources */,
 				AA0000010000000000000032 /* AppLockOverlayView.swift in Sources */,
+				AA0000010000000000000037 /* AppEnvironmentProtocols.swift in Sources */,
+				AA0000010000000000000038 /* AppStoreSupport.swift in Sources */,
+				AA0000010000000000000039 /* LocationsCoordinator.swift in Sources */,
+				AA0000010000000000000040 /* SearchCoordinator.swift in Sources */,
+				AA0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift in Sources */,
+				AA0000010000000000000042 /* SecurityPreferencesCoordinator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
