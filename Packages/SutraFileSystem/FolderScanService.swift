@@ -320,14 +320,29 @@ public struct FolderScanService: Sendable {
         }
     }
 
-    /// Counts files or directories under `rootPath` that match the candidate exclusion patterns.
-    public static func previewExcludedPathCount(
+    /// Summary of candidate exclusion matches under a root for UI preview.
+    public struct ExclusionPreview: Sendable, Equatable {
+        public let matchedCount: Int
+        public let sampleRelativePaths: [String]
+
+        public init(matchedCount: Int, sampleRelativePaths: [String]) {
+            self.matchedCount = matchedCount
+            self.sampleRelativePaths = sampleRelativePaths
+        }
+    }
+
+    /// Counts files or directories under `rootPath` that match the candidate exclusion patterns
+    /// and returns up to `sampleLimit` relative path examples.
+    public static func previewExcludedPaths(
         rootPath: String,
         patterns: [String],
+        sampleLimit: Int = 4,
         fileManager: FileManager = .default
-    ) -> Int {
+    ) -> ExclusionPreview {
         let normalized = ScanRootExclusionMatcher.normalizePatterns(patterns)
-        guard !normalized.isEmpty else { return 0 }
+        guard !normalized.isEmpty else {
+            return ExclusionPreview(matchedCount: 0, sampleRelativePaths: [])
+        }
         let rootURL = URL(fileURLWithPath: rootPath, isDirectory: true)
         let canonicalRoot = SutraStoragePaths.normalizedPath(for: rootURL, resolvingSymlinks: true)
         guard
@@ -337,9 +352,11 @@ public struct FolderScanService: Sendable {
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             )
         else {
-            return 0
+            return ExclusionPreview(matchedCount: 0, sampleRelativePaths: [])
         }
         var excludedCount = 0
+        var samples: [String] = []
+        let cap = max(0, sampleLimit)
         while let itemURL = enumerator.nextObject() as? URL {
             let itemPath = SutraStoragePaths.normalizedPath(for: itemURL, resolvingSymlinks: false)
             if ScanRootExclusionMatcher.isExcluded(
@@ -348,11 +365,36 @@ public struct FolderScanService: Sendable {
                 patterns: normalized
             ) {
                 excludedCount += 1
+                if samples.count < cap {
+                    let rel = relativeDisplayPath(itemPath, underRootPath: canonicalRoot)
+                    samples.append(rel)
+                }
                 if (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
                     enumerator.skipDescendants()
                 }
             }
         }
-        return excludedCount
+        return ExclusionPreview(matchedCount: excludedCount, sampleRelativePaths: samples)
+    }
+
+    /// Counts files or directories under `rootPath` that match the candidate exclusion patterns.
+    public static func previewExcludedPathCount(
+        rootPath: String,
+        patterns: [String],
+        fileManager: FileManager = .default
+    ) -> Int {
+        previewExcludedPaths(
+            rootPath: rootPath,
+            patterns: patterns,
+            sampleLimit: 0,
+            fileManager: fileManager
+        ).matchedCount
+    }
+
+    private static func relativeDisplayPath(_ path: String, underRootPath rootPath: String) -> String {
+        guard path.hasPrefix(rootPath) else { return path }
+        let suffix = path.dropFirst(rootPath.count)
+        let trimmed = suffix.hasPrefix("/") ? suffix.dropFirst() : suffix
+        return trimmed.isEmpty ? path : String(trimmed)
     }
 }

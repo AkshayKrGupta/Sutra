@@ -1157,5 +1157,12 @@ struct SutraAppTests {
         store.ask.clearSelectedCitation()
         #expect(store.ask.selectedCitation == nil)
         #expect(store.ask.selectedCitedInspection == nil)
+
+        // 4. Duplicate folder scope tracks root selection and resets when that root is removed.
+        store.selectedDuplicatesRootID = root.id
+        await store.analyzeDuplicates(rootID: store.selectedDuplicatesRootID)
+        #expect(store.duplicateReport != nil)
+        await store.removeRoot(id: root.id)
+        #expect(store.selectedDuplicatesRootID == nil)
     }
 }

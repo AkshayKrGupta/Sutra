@@ -134,6 +134,10 @@ final class SutraAppStore {
     }
 
     var duplicateReport: DuplicateAnalysisReport? { maintenance.duplicateReport }
+    var selectedDuplicatesRootID: UUID? {
+        get { maintenance.selectedDuplicatesRootID }
+        set { maintenance.selectedDuplicatesRootID = newValue }
+    }
     var isAnalyzingDuplicates: Bool { maintenance.isAnalyzingDuplicates }
     var duplicateKeepRule: DuplicateKeepRule {
         get { maintenance.duplicateKeepRule }
@@ -224,9 +228,15 @@ final class SutraAppStore {
     }
 
     func removeRoot(id: UUID) async {
-        await locations.removeRoot(id: id) { [weak search] removedID in
+        await locations.removeRoot(id: id) { [weak search, weak maintenance] removedID in
             if search?.selectedRootFilterID == removedID {
                 search?.selectedRootFilterID = nil
+            }
+            if maintenance?.selectedDuplicatesRootID == removedID {
+                maintenance?.selectedDuplicatesRootID = nil
+            }
+            if maintenance?.selectedOrganizerRootID == removedID {
+                maintenance?.selectedOrganizerRootID = nil
             }
             search?.selectedInspection = nil
         }

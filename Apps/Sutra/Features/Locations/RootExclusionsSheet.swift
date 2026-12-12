@@ -11,6 +11,7 @@ struct RootExclusionsSheet: View {
     @State private var draftPatterns: [String]
     @State private var newPatternText: String = ""
     @State private var previewIgnoredCount: Int = 0
+    @State private var previewSamples: [String] = []
     @State private var isPreviewLoading: Bool = false
 
     init(
@@ -99,6 +100,13 @@ struct RootExclusionsSheet: View {
                 .controlSize(.small)
             }
 
+            if !isPreviewLoading, !previewSamples.isEmpty {
+                Text("Matches: \(previewSamples.joined(separator: ", "))")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel, action: onCancel)
@@ -114,11 +122,12 @@ struct RootExclusionsSheet: View {
             isPreviewLoading = true
             let rootPath = root.path
             let patterns = draftPatterns
-            let count = await Task.detached(priority: .utility) {
-                FolderScanService.previewExcludedPathCount(rootPath: rootPath, patterns: patterns)
+            let preview = await Task.detached(priority: .utility) {
+                FolderScanService.previewExcludedPaths(rootPath: rootPath, patterns: patterns)
             }.value
             guard !Task.isCancelled else { return }
-            previewIgnoredCount = count
+            previewIgnoredCount = preview.matchedCount
+            previewSamples = preview.sampleRelativePaths
             isPreviewLoading = false
         }
     }

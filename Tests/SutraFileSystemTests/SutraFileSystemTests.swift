@@ -276,6 +276,15 @@ struct SutraFileSystemTests {
         )
         #expect(preview >= 3)
 
+        let detailedPreview = FolderScanService.previewExcludedPaths(
+            rootPath: root.path,
+            patterns: root.exclusionPatterns + ["*.log"],
+            sampleLimit: 4
+        )
+        #expect(detailedPreview.matchedCount == preview)
+        #expect(!detailedPreview.sampleRelativePaths.isEmpty)
+        #expect(detailedPreview.sampleRelativePaths.count <= 4)
+
         // Updating exclusions prunes trace.log immediately from files & FTS.
         let update = try await service.updateExclusionPatterns(
             rootID: root.id,

@@ -108,37 +108,52 @@ struct DuplicatesView: View {
 
     private var headerCard: some View {
         SutraSurfaceCard {
-            HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Label("Duplicate Finder", systemImage: "square.on.square")
-                            .font(.title3.weight(.semibold))
-                        SutraBadgePill(
-                            text: "Review-First",
-                            symbolName: "hand.raised",
-                            tint: SutraTheme.copperAccent
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Label("Duplicate Finder", systemImage: "square.on.square")
+                                .font(.title3.weight(.semibold))
+                            SutraBadgePill(
+                                text: "Review-First",
+                                symbolName: "hand.raised",
+                                tint: SutraTheme.copperAccent
+                            )
+                        }
+                        Text(
+                            "Compare exact copies separately from near-duplicates and visually similar images. Visually similar images are never preselected."
                         )
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                     }
-                    Text(
-                        "Compare exact SHA-256 byte duplicates separately from perceptual/Vision visual similarity. Visually similar images are never preselected."
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    if store.duplicateReport != nil {
+                        Button {
+                            Task {
+                                await store.analyzeDuplicates(rootID: store.selectedDuplicatesRootID)
+                            }
+                        } label: {
+                            Label(
+                                store.isAnalyzingDuplicates ? "Analyzing…" : "Re-Scan",
+                                systemImage: "arrow.triangle.2.circlepath"
+                            )
+                        }
+                        .controlSize(.small)
+                        .disabled(store.isAnalyzingDuplicates || store.isPerformingFileOperation)
+                    }
                 }
 
-                Spacer()
-
-                if store.duplicateReport != nil {
-                    Button {
-                        Task { await store.analyzeDuplicates() }
-                    } label: {
-                        Label(
-                            store.isAnalyzingDuplicates ? "Analyzing…" : "Re-Scan",
-                            systemImage: "arrow.triangle.2.circlepath"
-                        )
+                if !store.roots.isEmpty {
+                    Picker("Folder Scope", selection: $store.selectedDuplicatesRootID) {
+                        Text("All Indexed Folders").tag(UUID?.none)
+                        ForEach(store.roots) { root in
+                            Text(root.displayName).tag(UUID?.some(root.id))
+                        }
                     }
-                    .controlSize(.small)
-                    .disabled(store.isAnalyzingDuplicates || store.isPerformingFileOperation)
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: 320)
                 }
             }
         }
@@ -349,9 +364,10 @@ struct DuplicatesView: View {
                 .buttonStyle(.borderedProminent)
             } else {
                 Button("Scan for Duplicates") {
-                    Task { await store.analyzeDuplicates() }
+                    Task { await store.analyzeDuplicates(rootID: store.selectedDuplicatesRootID) }
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(store.isAnalyzingDuplicates)
             }
         }
     }

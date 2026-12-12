@@ -93,10 +93,12 @@ struct ActivityView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
-                            Text("Attempts \(job.attemptCount)/\(job.maxAttempts)")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                            if job.attemptCount > 1 {
+                                Text("\(job.attemptCount) tries")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .help("Attempts \(job.attemptCount) of \(job.maxAttempts)")
+                            }
                         }
                         if let file {
                             HStack(spacing: 8) {
@@ -118,10 +120,11 @@ struct ActivityView: View {
                                 .controlSize(.mini)
                             }
                         }
-                        if let detail = job.lastErrorDetail {
-                            Text(detail)
+                        if let friendly = friendlyJobDetail(for: job) {
+                            Text(friendly)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .help(job.lastErrorDetail ?? friendly)
                         }
                     }
                     .padding(.vertical, 3)
@@ -179,6 +182,31 @@ struct ActivityView: View {
             }
         }
         .navigationTitle("Activity")
+    }
+
+    private func friendlyJobDetail(for job: ProcessingJob) -> String? {
+        guard let raw = job.lastErrorDetail?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty
+        else {
+            return nil
+        }
+        let lower = raw.lowercased()
+        if lower.contains("encrypt") || lower.contains("password") {
+            return "Password-protected file — only filename and metadata are searchable."
+        }
+        if lower.contains("permission") || lower.contains("denied") || lower.contains("not readable") {
+            return "Read access was blocked — re-grant folder access in Locations."
+        }
+        if lower.contains("changed or removed") || lower.contains("missing") || lower.contains("does not exist") {
+            return "File moved or changed before reading finished."
+        }
+        if lower.contains("unsupported") || lower.contains("no extractor") {
+            return "File format isn't supported for text reading (searchable by filename)."
+        }
+        if lower.contains("size") || lower.contains("limit") || lower.contains("too large") {
+            return "Skipped because the file exceeds the safe text-extraction size limit."
+        }
+        return raw
     }
 
     private func symbol(for status: ScanSessionStatus) -> String {

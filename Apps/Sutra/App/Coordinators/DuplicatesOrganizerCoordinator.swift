@@ -12,6 +12,7 @@ import SutraSimilarity
 @Observable
 final class DuplicatesOrganizerCoordinator {
     var duplicateReport: DuplicateAnalysisReport?
+    var selectedDuplicatesRootID: UUID?
     var isAnalyzingDuplicates: Bool = false
     var duplicateKeepRule: DuplicateKeepRule = .oldest
     var selectedDuplicateFileIDs: Set<UUID> = []
@@ -168,7 +169,7 @@ final class DuplicatesOrganizerCoordinator {
             await host.refreshFromDatabase(
                 fallbackMessage: "Failed to refresh index after Trash operation."
             )
-            await analyzeDuplicates()
+            await analyzeDuplicates(rootID: selectedDuplicatesRootID)
         } catch {
             host.recordError(
                 error,
@@ -215,7 +216,7 @@ final class DuplicatesOrganizerCoordinator {
                 fallbackMessage: "Failed to refresh index after restoring file."
             )
             if duplicateReport != nil {
-                await analyzeDuplicates()
+                await analyzeDuplicates(rootID: selectedDuplicatesRootID)
             }
         } catch let error as SutraError
             where error.code == .operationConflict
@@ -268,7 +269,7 @@ final class DuplicatesOrganizerCoordinator {
                 fallbackMessage: "Failed to refresh index after undoing Trash batch."
             )
             if duplicateReport != nil {
-                await analyzeDuplicates()
+                await analyzeDuplicates(rootID: selectedDuplicatesRootID)
             }
         } catch {
             host.recordError(
@@ -281,6 +282,7 @@ final class DuplicatesOrganizerCoordinator {
 
     func clearAll() {
         duplicateReport = nil
+        selectedDuplicatesRootID = nil
         selectedDuplicateFileIDs.removeAll()
         lastTrashedBatchID = nil
         lastTrashedCount = 0
