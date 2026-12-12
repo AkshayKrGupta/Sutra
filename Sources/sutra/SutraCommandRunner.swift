@@ -54,7 +54,7 @@ public enum SutraCommandRunner {
         case "tag":
             return await TagCollectionsCommands.handleTag(arguments: rest, context: context)
         case "collections":
-            return await TagCollectionsCommands.handleCollections(
+            return await CollectionsCommands.handleCollections(
                 arguments: rest,
                 context: context
             )
