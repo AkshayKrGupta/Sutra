@@ -1071,7 +1071,9 @@ struct SutraAppTests {
         )
     }
 
-    @Test("M14 live preparation state tracks running/retry jobs, phases, per-root pending counts, and Ask citation toggle")
+    @Test(
+        "M14 live preparation state tracks running/retry jobs, phases, per-root pending counts, and Ask citation toggle"
+    )
     @MainActor
     func m14LiveProgressAndCitationClearTest() async throws {
         // 1. IndexingProgressState phase transitions

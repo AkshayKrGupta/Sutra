@@ -219,7 +219,8 @@ struct FileDetailPane: View {
             DisclosureGroup("Technical Details") {
                 VStack(alignment: .leading, spacing: 8) {
                     metadataRow("UTI", summary.file.uti, monospaced: true)
-                    metadataRow("Revision Token", summary.file.identity.revisionToken, monospaced: true)
+                    metadataRow(
+                        "Revision Token", summary.file.identity.revisionToken, monospaced: true)
                     metadataRow(
                         "System Identity",
                         summary.file.identity.hasPersistentSystemIdentity

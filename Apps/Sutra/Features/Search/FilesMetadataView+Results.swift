@@ -45,6 +45,7 @@ extension FilesMetadataView {
                 .focused($isResultsListFocused)
                 .onKeyPress(.space) { handleListQuickLook() }
                 .onKeyPress(.return) { handleListOpen() }
+                .onKeyPress(.escape) { handleListEscape() }
             }
         } else if store.roots.isEmpty && store.files.isEmpty {
             ContentUnavailableView {
@@ -104,6 +105,7 @@ extension FilesMetadataView {
                 .focused($isResultsListFocused)
                 .onKeyPress(.space) { handleListQuickLook() }
                 .onKeyPress(.return) { handleListOpen() }
+                .onKeyPress(.escape) { handleListEscape() }
 
                 if store.hasMoreFiles {
                     Divider()
@@ -145,6 +147,12 @@ extension FilesMetadataView {
     private func handleListOpen() -> KeyPress.Result {
         guard isResultsListFocused, let selected = selectedSummary else { return .ignored }
         _ = store.openFile(path: selected.file.path)
+        return .handled
+    }
+
+    private func handleListEscape() -> KeyPress.Result {
+        guard !selectedFileIDs.isEmpty else { return .ignored }
+        selectedFileIDs.removeAll()
         return .handled
     }
 }

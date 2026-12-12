@@ -304,6 +304,7 @@ struct FilesMetadataView: View {
             }
             .controlSize(.small)
             .foregroundStyle(activeSecondaryFilterCount > 0 ? SutraTheme.copperAccent : .primary)
+            .accessibilityHint("Filter by search field or file status")
             .popover(isPresented: $isFilterPopoverPresented, arrowEdge: .bottom) {
                 SearchFilterPopoverView(
                     scope: $store.selectedSearchScope,

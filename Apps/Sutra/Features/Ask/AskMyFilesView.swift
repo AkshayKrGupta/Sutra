@@ -123,6 +123,7 @@ struct AskMyFilesView: View {
                 )
             }
             .controlSize(.small)
+            .accessibilityLabel("Filter by file type")
 
             Spacer()
 
@@ -258,6 +259,9 @@ struct AskMyFilesView: View {
         }
         .buttonStyle(.plain)
         .help(citation.quotedSpan)
+        .accessibilityHint(
+            isSelected ? "Hide cited source inspector" : "Open cited source at cited page"
+        )
     }
 
     private var composerBar: some View {
@@ -404,6 +408,7 @@ struct AskMyFilesView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(store.ask.isAsking)
+                        .accessibilityLabel("Ask: \(prompt)")
                     }
                 }
                 .frame(maxWidth: 480, alignment: .leading)

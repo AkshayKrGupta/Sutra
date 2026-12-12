@@ -132,7 +132,8 @@ struct DuplicatesView: View {
                     if store.duplicateReport != nil {
                         Button {
                             Task {
-                                await store.analyzeDuplicates(rootID: store.selectedDuplicatesRootID)
+                                await store.analyzeDuplicates(
+                                    rootID: store.selectedDuplicatesRootID)
                             }
                         } label: {
                             Label(

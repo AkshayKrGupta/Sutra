@@ -200,6 +200,8 @@ struct SearchLandingView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Open collection \(collection.name)")
+                                .accessibilityHint("Filters Search using saved collection query")
                             }
                         }
                     }
@@ -231,6 +233,7 @@ struct SearchLandingView: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityHint("Inspect file details")
                                 if summary.id != recentFiles.last?.id {
                                     Divider()
                                 }
@@ -242,9 +245,11 @@ struct SearchLandingView: View {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .controlSize(.small)
-                            Text("Preparing files in your folders — results will appear here shortly.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
+                            Text(
+                                "Preparing files in your folders — results will appear here shortly."
+                            )
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }

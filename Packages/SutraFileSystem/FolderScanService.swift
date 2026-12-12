@@ -391,7 +391,9 @@ public struct FolderScanService: Sendable {
         ).matchedCount
     }
 
-    private static func relativeDisplayPath(_ path: String, underRootPath rootPath: String) -> String {
+    private static func relativeDisplayPath(
+        _ path: String, underRootPath rootPath: String
+    ) -> String {
         guard path.hasPrefix(rootPath) else { return path }
         let suffix = path.dropFirst(rootPath.count)
         let trimmed = suffix.hasPrefix("/") ? suffix.dropFirst() : suffix

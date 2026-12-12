@@ -285,7 +285,9 @@ struct OverviewView: View {
                         .controlSize(.small)
                     }
 
-                    if progress.totalCount > 0 && (progress.phase == .preparing || progress.phase == .paused) {
+                    if progress.totalCount > 0
+                        && (progress.phase == .preparing || progress.phase == .paused)
+                    {
                         ProgressView(value: progress.fractionCompleted)
                             .tint(progress.phase == .paused ? .secondary : SutraTheme.copperAccent)
                     }

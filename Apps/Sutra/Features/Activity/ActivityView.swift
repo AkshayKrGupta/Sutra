@@ -61,9 +61,11 @@ struct ActivityView: View {
 
                 if store.failedJobCount > 0 {
                     HStack {
-                        Text("\(store.failedJobCount) file(s) could not be extracted automatically.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            "\(store.failedJobCount) file(s) could not be extracted automatically."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         Spacer()
                         Button("Retry Failed") {
                             Task {
@@ -194,10 +196,14 @@ struct ActivityView: View {
         if lower.contains("encrypt") || lower.contains("password") {
             return "Password-protected file — only filename and metadata are searchable."
         }
-        if lower.contains("permission") || lower.contains("denied") || lower.contains("not readable") {
+        if lower.contains("permission") || lower.contains("denied")
+            || lower.contains("not readable")
+        {
             return "Read access was blocked — re-grant folder access in Locations."
         }
-        if lower.contains("changed or removed") || lower.contains("missing") || lower.contains("does not exist") {
+        if lower.contains("changed or removed") || lower.contains("missing")
+            || lower.contains("does not exist")
+        {
             return "File moved or changed before reading finished."
         }
         if lower.contains("unsupported") || lower.contains("no extractor") {

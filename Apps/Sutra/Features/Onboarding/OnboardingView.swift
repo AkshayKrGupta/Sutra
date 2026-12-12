@@ -189,9 +189,11 @@ struct OnboardingView: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("\(store.indexingProgress.statusLine) You can continue setup while Sutra finishes in the background.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            "\(store.indexingProgress.statusLine) You can continue setup while Sutra finishes in the background."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     .padding(.top, 2)
                 }
