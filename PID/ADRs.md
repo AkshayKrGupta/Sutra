@@ -452,3 +452,16 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
 -   **Ask My Files UI, `?` Overlay Mode & CLI (`Apps/Sutra`, `Sources/sutra`):**
     -   Activate `OverlaySearchMode.askMode` (`?` prefix) inside `SearchOverlayView` / `SearchOverlayAskModeView` with live passage retrieval, clickable file/page pills, and `Continue in Ask My Files` handoff into the dedicated `AskMyFilesView` sidebar tab (`⌘1`–`⌘8`, `AskCoordinator`) featuring split `FileDetailPane` cited-page navigation.
     -   Add `sutra ask "<question>" [--folder ...] [--type ...] [--tag ...] [--limit <n>] [--json]` in `AskCommand` plus `sutra completions` entries.
+
+## ADR-037 --- M14 progressive disclosure, live background preparation visibility, and default-view decongestion
+
+**Status:** Accepted
+
+-   **Full Queue & Running-Job Telemetry (`LocationsCoordinator`, `AppStoreSupport`, `MainWindowView`):**
+    -   Surface `runningJobCount` and `retryScheduledJobCount` alongside `queuedJobCount` in `LocationsCoordinator.pendingJobCount`, add explicit `IndexingProgressState.Phase` states (`.idle`, `.discovering`, `.preparing`, `.paused`, `.attention`), and track per-root `pendingJobCount` in `RootMetricsSummary`.
+    -   Keep `MainWindowView` background polling active whenever `store.isScanning`, `store.hasActiveScanSession`, or unpaused `store.pendingJobCount > 0`, ensuring `OverviewView`, `LocationsView`, `OnboardingView`, and `MenuBarExtra` stay current during `SutraBackground` FSEvents or startup extraction.
+-   **Progressive Disclosure in Search & Ask My Files (`FilesMetadataView`, `AskMyFilesView`):**
+    -   Do not reserve a permanent empty `HSplitView` inspector column before selection or citation retrieval: hide `FileDetailPane` in `FilesMetadataView` until a file is selected, and hide `sourceInspectorColumn` in `AskMyFilesView` until a citation is selected (`AskCoordinator.clearSelectedCitation()` restores single-column focus).
+    -   Replace the eager 500-row empty-query Search dump with `SearchLandingView` (operator chips, Smart Collections, and a compact recently-indexed preview with an explicit `"Browse All"` toggle), tuck secondary `Scope`/`Status` pickers into `SearchFilterPopoverView`, and collapse low-level file identifiers under a `Technical Details` `DisclosureGroup` in `FileDetailPane`.
+    -   Center `AskMyFilesView` empty states with clickable starter prompts, hide dead scope/composer chrome when no folders exist, and replace raw extension text entry with a menu selector.
+-   **Secondary Surface Restraint:** Consolidate `LocationRowView` secondary actions into an overflow menu, keep `OrganizerView` / `DuplicatesView` single-CTA empty states and two-row review controls, collapse `SettingsView` technical paths/diagnostics/reset into `Advanced & Diagnostics`, and make `SearchOverlayAskModeView` answers scrollable.

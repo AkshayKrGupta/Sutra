@@ -108,11 +108,12 @@ Avoid vanity metrics and large dashboard cards.
 
 ### Locations
 
--   List user-selected roots with indexed file count, total bytes, and
-    extraction coverage metrics.
+-   List user-selected roots with indexed file count, total bytes,
+    extraction coverage metrics, and live per-root preparation counts.
 -   Show permission/access status, last indexed time, and editable
     per-root exclusion patterns (`Exclusions…` sheet with live ignored-path
-    preview).
+    preview); group secondary row actions (`Reveal in Finder`, `Remove Location…`)
+    into an overflow/context menu to keep rows legible at narrow widths.
 -   Add/remove locations explicitly.
 -   Explain that removing a location removes it from indexing; make the
     index-data deletion choice clear.
@@ -141,6 +142,11 @@ Avoid vanity metrics and large dashboard cards.
 -   Move to Trash (never silently permanently delete) with an immediate
     bottom Undo toast (`"Moved N file(s) to Trash"`) backed by
     `SafeFileOperationService.restore`.
+-   Avoid duplicating the primary scan CTA in both the header card and
+    empty state; split category tabs and keep-rule/trash selection controls
+    onto separate rows so narrow windows stay uncluttered.
+-   Prefer beginner-friendly labels (`Exact Copies`, `Near-Duplicates`) in
+    summary headings while retaining verification details as secondary context.
 
 ### Organizer
 
@@ -159,12 +165,12 @@ Avoid vanity metrics and large dashboard cards.
 
 Organise settings into approachable groups: - Appearance (`System` /
 `Light` / `Dark` synchronised across the main window and floating
-overlay) - General - Search shortcut - Locations and indexing -
-Background activity - On-device AI - Privacy and security - App lock -
-Advanced
+overlay) - Floating Search Shortcut - Background Helper - Indexing &
+Privacy - On-device AI - App Lock - Welcome & Setup - Advanced &
+Diagnostics (database path, redacted diagnostics export, local index reset)
 
-Keep advanced controls collapsed or in a clearly marked advanced
-section.
+Keep advanced controls collapsed inside a clearly marked `Advanced &
+Diagnostics` disclosure group.
 
 ## 8. Onboarding
 
