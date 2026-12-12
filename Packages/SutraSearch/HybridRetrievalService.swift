@@ -356,7 +356,7 @@ public struct HybridRetrievalService: Sendable {
         return Array(passages.sorted { $0.hybridScore > $1.hybridScore }.prefix(limit))
     }
 
-    static func extractSearchTerms(from question: String) -> [String] {
+    public static func extractSearchTerms(from question: String) -> [String] {
         let raw =
             question
             .lowercased()

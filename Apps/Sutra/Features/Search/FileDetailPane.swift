@@ -368,7 +368,7 @@ private struct SuggestedTagItem: Identifiable {
     var id: String { name }
 }
 
-private struct FlowTagWrapView<Item: Identifiable, Content: View>: View {
+struct FlowTagWrapView<Item: Identifiable, Content: View>: View {
     let items: [Item]
     let content: (Item) -> Content
 

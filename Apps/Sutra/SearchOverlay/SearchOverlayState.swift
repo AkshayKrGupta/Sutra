@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+import SutraConfiguration
 import SutraCore
+import SutraIntelligence
 import SutraPersistence
 import SutraSearch
 
@@ -8,7 +10,7 @@ import SutraSearch
 enum OverlaySearchMode: Equatable, Sendable {
     case fileSearch
     case commandMode
-    case reservedAskMode
+    case askMode
 }
 
 /// Built-in and dynamic commands surfaced when typing `>` in the floating overlay.
@@ -16,6 +18,7 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
     enum Kind: Hashable, Sendable {
         case openMainWindow
         case openFullSearch
+        case openAskMyFiles
         case openLocations
         case openDuplicates
         case openOrganizer
@@ -51,6 +54,13 @@ struct OverlayCommandItem: Identifiable, Equatable, Sendable {
             subtitle: "Expand results in the main window Search view",
             symbolName: "arrow.up.left.and.arrow.down.right",
             keywords: ["search", "expand", "window", "results"]
+        ),
+        OverlayCommandItem(
+            kind: .openAskMyFiles,
+            title: "Open Ask My Files",
+            subtitle: "Ask grounded questions with page citations across indexed files",
+            symbolName: "bubble.left.and.text.bubble.right",
+            keywords: ["ask", "qa", "question", "citations", "ai"]
         ),
         OverlayCommandItem(
             kind: .scanAllLocations,
@@ -204,6 +214,8 @@ final class SearchOverlayState {
     var operatorChips: [OperatorChipItem] = OperatorChipItem.buildChips(includeCommandChip: true)
     var availableCommands: [OverlayCommandItem] = OverlayCommandItem.allCommands
     var isSearching: Bool = false
+    var askResponse: AskAnswerResponse?
+    var isAsking: Bool = false
     var errorMessage: String?
     var hasInitializedIndex: Bool = true
     var statusNotice: String?
@@ -211,8 +223,13 @@ final class SearchOverlayState {
     var mode: OverlaySearchMode {
         let trimmed = queryText.trimmingCharacters(in: .whitespaces)
         if trimmed.hasPrefix(">") { return .commandMode }
-        if trimmed.hasPrefix("?") { return .reservedAskMode }
+        if trimmed.hasPrefix("?") { return .askMode }
         return .fileSearch
+    }
+
+    var askQuestionText: String {
+        guard mode == .askMode else { return "" }
+        return String(trimmedQuery.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var trimmedQuery: String {
@@ -252,7 +269,7 @@ final class SearchOverlayState {
         switch mode {
         case .fileSearch: selectedResultIndex = max(0, selectedResultIndex - 1)
         case .commandMode: selectedCommandIndex = max(0, selectedCommandIndex - 1)
-        case .reservedAskMode: break
+        case .askMode: break
         }
     }
 
@@ -269,7 +286,7 @@ final class SearchOverlayState {
             let commands = filteredCommands
             guard !commands.isEmpty else { return }
             selectedCommandIndex = min(commands.count - 1, selectedCommandIndex + 1)
-        case .reservedAskMode: break
+        case .askMode: break
         }
     }
 
@@ -277,6 +294,8 @@ final class SearchOverlayState {
         isActionPalettePresented = false
         isInspectorPresented = false
         selectedInspection = nil
+        askResponse = nil
+        isAsking = false
         selectedActionIndex = 0
         statusNotice = nil
     }
@@ -373,8 +392,12 @@ final class SearchOverlayState {
             selectedInspection = nil
             errorMessage = nil
             selectedCommandIndex = 0
+            if mode != .askMode {
+                askResponse = nil
+            }
             return
         }
+        askResponse = nil
 
         let trimmed = trimmedQuery
         guard !trimmed.isEmpty else {
@@ -422,6 +445,49 @@ final class SearchOverlayState {
             totalMatchedCount = 0
             selectedInspection = nil
             errorMessage = "Unable to search local index."
+        }
+    }
+
+    func performAsk(
+        storagePaths: SutraStoragePaths,
+        isOnDeviceAIEnabled: Bool
+    ) async {
+        statusNotice = nil
+        guard mode == .askMode else { return }
+        let question = askQuestionText
+        guard !question.isEmpty else {
+            askResponse = nil
+            errorMessage = nil
+            return
+        }
+
+        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: dbPath) else {
+            hasInitializedIndex = false
+            askResponse = nil
+            errorMessage = nil
+            return
+        }
+
+        hasInitializedIndex = true
+        isAsking = true
+        defer { isAsking = false }
+
+        do {
+            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+            askResponse = try await AskMyFilesService().ask(
+                question: question,
+                preferences: SutraPreferences(isOnDeviceAIEnabled: isOnDeviceAIEnabled),
+                topK: 6,
+                in: db
+            )
+            errorMessage = nil
+        } catch let error as SutraError {
+            askResponse = nil
+            errorMessage = error.userMessage
+        } catch {
+            askResponse = nil
+            errorMessage = "Unable to retrieve grounded passages."
         }
     }
 }

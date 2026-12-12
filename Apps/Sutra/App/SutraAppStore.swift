@@ -14,6 +14,7 @@ import SutraSearch
 final class SutraAppStore: AppCoordinatorHost {
     let locations: LocationsCoordinator
     let search: SearchCoordinator
+    let ask: AskCoordinator
     let maintenance: DuplicatesOrganizerCoordinator
     let security: SecurityPreferencesCoordinator
 
@@ -42,6 +43,7 @@ final class SutraAppStore: AppCoordinatorHost {
             workspaceActions: workspaceActions,
             helperController: helperController
         )
+        self.ask = AskCoordinator()
         self.maintenance = DuplicatesOrganizerCoordinator(helperController: helperController)
         self.security = SecurityPreferencesCoordinator(
             storagePaths: storagePaths,
@@ -51,6 +53,7 @@ final class SutraAppStore: AppCoordinatorHost {
 
         self.locations.attach(host: self)
         self.search.attach(host: self)
+        self.ask.attach(host: self)
         self.maintenance.attach(host: self)
         self.security.attach(host: self)
     }
@@ -272,6 +275,27 @@ final class SutraAppStore: AppCoordinatorHost {
     @discardableResult func openFile(path: String) -> SutraError? { search.openFile(path: path) }
     func copyPathToClipboard(_ path: String) { search.copyPathToClipboard(path) }
 
+    var askTurns: [AskConversationTurn] { ask.turns }
+    func submitAskQuestion() async {
+        await ask.submitQuestion(
+            preferences: security.preferences,
+            smartCollections: search.smartCollections
+        )
+    }
+
+    func handoffOverlayAskToMainWindow(
+        question: String,
+        response: AskAnswerResponse?
+    ) async {
+        requestedSidebarSection = .ask
+        await ask.handoffFromOverlay(
+            question: question,
+            response: response,
+            preferences: security.preferences,
+            smartCollections: search.smartCollections
+        )
+    }
+
     func handoffOverlaySearchToMainWindow(query: String, selectedFileID: UUID?) async {
         search.selectedRootFilterID = nil
         search.selectedSearchScope = .all
@@ -393,6 +417,7 @@ final class SutraAppStore: AppCoordinatorHost {
             )
             clearLoadedState()
             search.resetFiltersAndSearch()
+            ask.clearHistory()
             maintenance.clearAll()
             if includePreferences { security.resetToDefaults() }
         } catch {

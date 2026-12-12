@@ -7,6 +7,7 @@ import SwiftUI
 public enum MainSidebarSection: String, CaseIterable, Identifiable, Sendable {
     case overview = "Overview"
     case search = "Search"
+    case ask = "Ask My Files"
     case organizer = "Organizer"
     case duplicates = "Duplicates"
     case locations = "Locations"
@@ -23,6 +24,8 @@ public enum MainSidebarSection: String, CaseIterable, Identifiable, Sendable {
             return "square.grid.2x2"
         case .search:
             return "magnifyingglass"
+        case .ask:
+            return "bubble.left.and.text.bubble.right"
         case .organizer:
             return "folder.badge.gearshape"
         case .duplicates:
@@ -116,6 +119,14 @@ struct MainWindowView: View {
                 case .search:
                     FilesMetadataView(
                         store: store,
+                        onNavigate: { destination in
+                            selection = destination
+                        }
+                    )
+                case .ask:
+                    AskMyFilesView(
+                        store: store,
+                        ask: store.ask,
                         onNavigate: { destination in
                             selection = destination
                         }

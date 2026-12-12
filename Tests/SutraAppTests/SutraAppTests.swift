@@ -23,6 +23,7 @@ struct SutraAppTests {
             titles == [
                 "Overview",
                 "Search",
+                "Ask My Files",
                 "Organizer",
                 "Duplicates",
                 "Locations",
@@ -110,7 +111,7 @@ struct SutraAppTests {
         #expect(overlayState.mode == .fileSearch)
 
         overlayState.queryText = "? why is it missing"
-        #expect(overlayState.mode == .reservedAskMode)
+        #expect(overlayState.mode == .askMode)
 
         overlayState.queryText = ">settings"
         #expect(overlayState.mode == .commandMode)
@@ -899,5 +900,61 @@ struct SutraAppTests {
         let memoryBytes = await loader.currentMemoryBytes
         #expect(entries == 1)
         #expect(memoryBytes <= 20_000)
+    }
+
+    @Test(
+        "M12 Overlay ? Ask mode retrieves grounded citations, hands off to Ask My Files, and inspects cited page"
+    )
+    @MainActor
+    func m12AskMyFilesAndOverlayAskModeTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraM12AskApp-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Handbook", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("Incident escalation contacts: pager rotation on-call SRE lead.".utf8)
+            .write(to: folder.appending(path: "escalation.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: BackgroundHelperController(
+                client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable")
+            )
+        )
+        await store.addAndScanFolder(at: folder)
+
+        // Overlay `?` mode retrieves grounded answer + citations
+        let overlay = SearchOverlayState()
+        overlay.queryText = "? who handles incident escalation"
+        #expect(overlay.mode == .askMode)
+        await overlay.performAsk(storagePaths: storage, isOnDeviceAIEnabled: false)
+        let overlayAsk = try #require(overlay.askResponse)
+        #expect(!overlayAsk.insufficientEvidence)
+        #expect(overlayAsk.citations.first?.filename == "escalation.txt")
+        #expect(overlayAsk.citations.first?.pageNumber == 1)
+
+        // Continue handoff populates MainWindow Ask workspace and inspects cited source page
+        await store.handoffOverlayAskToMainWindow(
+            question: overlay.askQuestionText,
+            response: overlayAsk
+        )
+        #expect(store.requestedSidebarSection == .ask)
+        #expect(store.askTurns.count == 1)
+        #expect(store.ask.selectedCitation?.filename == "escalation.txt")
+        #expect(
+            store.ask.selectedCitedInspection?.pages.first?.text.contains("on-call SRE") == true)
+
+        // Direct AskMyFiles submit with empty/unmatched type filter surfaces insufficient evidence
+        store.ask.typeFilterText = "pdf"
+        store.ask.questionText = "escalation rotation"
+        await store.submitAskQuestion()
+        #expect(store.askTurns.count == 2)
+        #expect(store.askTurns.last?.response.insufficientEvidence == true)
     }
 }

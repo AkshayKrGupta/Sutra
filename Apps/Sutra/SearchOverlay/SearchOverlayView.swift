@@ -14,6 +14,8 @@ struct SearchOverlayView: View {
     let onAction: (OverlayFileAction, SearchResult) -> Void
     let onExecuteCommand: (OverlayCommandItem.Kind) -> Void
     let onOpenLocations: () -> Void
+    let onOpenCitation: (GroundedCitation) -> Void
+    let onContinueAsk: (String, AskAnswerResponse?) -> Void
 
     @FocusState private var focusedRegion: FocusRegion?
 
@@ -114,7 +116,7 @@ struct SearchOverlayView: View {
             .font(.title3)
             .focused($focusedRegion, equals: .searchField)
 
-            if state.isSearching {
+            if state.isSearching || state.isAsking {
                 ProgressView()
                     .controlSize(.small)
             } else if !state.queryText.isEmpty {
@@ -174,8 +176,18 @@ struct SearchOverlayView: View {
                     selectedCommandIndex: $state.selectedCommandIndex,
                     onExecuteCommand: onExecuteCommand
                 )
-            case .reservedAskMode:
-                SearchOverlayAskModeView()
+            case .askMode:
+                SearchOverlayAskModeView(
+                    queryText: state.queryText,
+                    isAsking: state.isAsking,
+                    response: state.askResponse,
+                    hasInitializedIndex: state.hasInitializedIndex,
+                    onOpenLocations: onOpenLocations,
+                    onOpenCitation: onOpenCitation,
+                    onContinueInAskMyFiles: {
+                        onContinueAsk(state.askQuestionText, state.askResponse)
+                    }
+                )
             }
         }
     }
@@ -200,7 +212,7 @@ struct SearchOverlayView: View {
                 }
 
                 Text(
-                    "Prefix `?` is reserved for future Ask My Files. Press Esc to dismiss."
+                    "Prefix `?` to Ask My Files or `>` for commands. Press Esc to dismiss."
                 )
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -315,8 +327,12 @@ struct SearchOverlayView: View {
                 Text("↑↓ Select • ↩ Run command • Esc Dismiss")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if state.mode == .askMode {
+                Text("Ask My Files • ↩ Continue in Ask tab • Esc Dismiss")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
-                Text("Esc Dismiss • > Commands")
+                Text("Esc Dismiss • ? Ask • > Commands")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -351,7 +367,7 @@ struct SearchOverlayView: View {
         switch state.mode {
         case .fileSearch: "magnifyingglass"
         case .commandMode: "chevron.right"
-        case .reservedAskMode: "questionmark.circle"
+        case .askMode: "questionmark.circle"
         }
     }
 
@@ -384,7 +400,10 @@ struct SearchOverlayView: View {
                 onAction(.open, hit)
             }
             return .handled
-        case .reservedAskMode:
+        case .askMode:
+            if !state.askQuestionText.isEmpty {
+                onContinueAsk(state.askQuestionText, state.askResponse)
+            }
             return .handled
         }
     }

@@ -150,6 +150,12 @@ final class SearchOverlayController {
                 },
                 onOpenLocations: { [weak self] in
                     self?.navigateMainWindow(to: .locations)
+                },
+                onOpenCitation: { [weak self] citation in
+                    self?.openCitation(citation)
+                },
+                onContinueAsk: { [weak self] question, response in
+                    self?.continueAskInMainWindow(question: question, response: response)
                 }
             )
             .preferredColorScheme(appearanceMode.swiftUIColorScheme)
@@ -197,8 +203,18 @@ final class SearchOverlayController {
             if !self.state.trimmedQuery.isEmpty && self.state.mode == .fileSearch {
                 try? await Task.sleep(for: .milliseconds(90))
                 guard !Task.isCancelled else { return }
+            } else if self.state.mode == .askMode && !self.state.askQuestionText.isEmpty {
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled else { return }
             }
             let storagePaths = self.store?.storagePaths ?? .standard()
+            if self.state.mode == .askMode {
+                await self.state.performAsk(
+                    storagePaths: storagePaths,
+                    isOnDeviceAIEnabled: self.store?.preferences.isOnDeviceAIEnabled ?? false
+                )
+                return
+            }
             await self.state.performSearch(storagePaths: storagePaths)
             self.quickLookService.updatePreviewIfVisible(
                 forPath: self.state.selectedResult?.file.path)
@@ -270,6 +286,8 @@ final class SearchOverlayController {
             }
         case .openLocations:
             navigateMainWindow(to: .locations)
+        case .openAskMyFiles:
+            navigateMainWindow(to: .ask)
         case .openDuplicates:
             navigateMainWindow(to: .duplicates)
         case .openOrganizer:
@@ -315,6 +333,27 @@ final class SearchOverlayController {
             let dbPath = store.storagePaths.databaseFileURL.path(percentEncoded: false)
             store.copyPathToClipboard(dbPath)
             state.statusNotice = "Copied local database path"
+        }
+    }
+
+    private func openCitation(_ citation: GroundedCitation) {
+        guard let store else { return }
+        if let error = store.openFile(path: citation.filePath) {
+            state.errorMessage = error.userMessage
+        } else {
+            dismiss()
+        }
+    }
+
+    private func continueAskInMainWindow(
+        question: String,
+        response: AskAnswerResponse?
+    ) {
+        guard let store else { return }
+        dismiss()
+        Task { @MainActor in
+            await store.handoffOverlayAskToMainWindow(question: question, response: response)
+            self.bringMainWindowToFront()
         }
     }
 

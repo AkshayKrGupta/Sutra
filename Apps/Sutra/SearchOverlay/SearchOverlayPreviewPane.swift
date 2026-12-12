@@ -213,23 +213,3 @@ struct SearchOverlayCommandModeView: View {
         }
     }
 }
-
-/// Reserved Ask-mode banner rendered when overlay query starts with `?`.
-struct SearchOverlayAskModeView: View {
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "sparkles")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Ask My Files is planned for a later milestone")
-                    .fontWeight(.medium)
-                Text("Remove `?` for fast local keyword search, or use `>` for commands.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(16)
-    }
-}
