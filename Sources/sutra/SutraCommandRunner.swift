@@ -157,7 +157,8 @@ public enum SutraCommandRunner {
                                                 Inspect or update local configuration preferences
               reset [--include-preferences] [--apply] [--json]
                                                 Preview (--apply to remove) local Sutra index and caches
-              doctor [--json]                   Run local database and diagnostic checks
+              doctor [--json] [--export <path>]
+                                                Run local diagnostics or export a redacted bundle
               completions <zsh|bash|fish>       Print shell completion script to stdout
               version                           Print version information
               help                              Show this help message

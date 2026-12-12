@@ -1,6 +1,8 @@
 import Foundation
+import SutraConfiguration
 import SutraCore
 import SutraPersistence
+import SutraVision
 
 extension SutraAppStore: AppCoordinatorHost {
     func refreshFromDatabase(fallbackMessage: String) async {
@@ -60,5 +62,22 @@ extension SutraAppStore: AppCoordinatorHost {
         )
         errorMessage = wrapped.userMessage
         logger.error(wrapped)
+    }
+
+    func buildRedactedDiagnosticsReport() async -> RedactedDiagnosticsReport {
+        let afmStatus = RuntimeCapabilityChecker.appleFoundationModelsStatus()
+        return await DiagnosticsExportService.buildRedactedReport(
+            storagePaths: storagePaths,
+            helperState: helperStatus.state.rawValue,
+            accessibleRootCount: nil,
+            visionOCRAvailable: VisionOCRService.isAvailable(),
+            appleFoundationModelsStatus: afmStatus.displayDescription,
+            preferences: RedactedDiagnosticsReport.PreferencesSummary(
+                onDeviceAIEnabled: security.preferences.isOnDeviceAIEnabled,
+                appLockEnabled: security.preferences.isAppLockEnabled,
+                indexingPaused: security.preferences.isIndexingPaused,
+                menuBarExtraEnabled: security.preferences.showMenuBarExtra
+            )
+        )
     }
 }

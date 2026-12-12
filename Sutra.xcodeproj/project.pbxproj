@@ -65,6 +65,7 @@
 		AA0000010000000000000056 /* OverlayCommandModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000061 /* OverlayCommandModels.swift */; };
 		AA0000010000000000000057 /* SearchOverlaySubcomponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000062 /* SearchOverlaySubcomponents.swift */; };
 		AA0000010000000000000058 /* SutraAppStore+Host.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000063 /* SutraAppStore+Host.swift */; };
+		AA0000010000000000000059 /* SettingsDiagnosticsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000064 /* SettingsDiagnosticsSheet.swift */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000011 /* BackgroundHelperRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000025 /* BackgroundHelperRuntime.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
@@ -226,6 +227,7 @@
 		BB0000010000000000000061 /* OverlayCommandModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayCommandModels.swift; sourceTree = "<group>"; };
 		BB0000010000000000000062 /* SearchOverlaySubcomponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchOverlaySubcomponents.swift; sourceTree = "<group>"; };
 		BB0000010000000000000063 /* SutraAppStore+Host.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SutraAppStore+Host.swift"; sourceTree = "<group>"; };
+		BB0000010000000000000064 /* SettingsDiagnosticsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDiagnosticsSheet.swift; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -462,6 +464,7 @@
 			isa = PBXGroup;
 			children = (
 				BB0000010000000000000016 /* SettingsView.swift */,
+				BB0000010000000000000064 /* SettingsDiagnosticsSheet.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -828,6 +831,7 @@
 				AA0000010000000000000056 /* OverlayCommandModels.swift in Sources */,
 				AA0000010000000000000057 /* SearchOverlaySubcomponents.swift in Sources */,
 				AA0000010000000000000058 /* SutraAppStore+Host.swift in Sources */,
+				AA0000010000000000000059 /* SettingsDiagnosticsSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

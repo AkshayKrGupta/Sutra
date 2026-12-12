@@ -1,6 +1,7 @@
 import AppKit
 import SutraConfiguration
 import SutraCore
+import SutraPersistence
 import SwiftUI
 
 /// Native Settings view covering appearance, global shortcut selection, index scope controls, and AI status (`ADR-008`, `ADR-009`).
@@ -12,6 +13,8 @@ struct SettingsView: View {
     @State private var isRecordingShortcut = false
     @State private var eventMonitor: Any?
     @State private var isResetConfirmationPresented = false
+    @State private var diagnosticsReport: RedactedDiagnosticsReport?
+    @State private var isLoadingDiagnostics = false
 
     var body: some View {
         Form {
@@ -253,6 +256,26 @@ struct SettingsView: View {
             }
 
             Section("Local Data & Maintenance") {
+                HStack {
+                    Button(
+                        isLoadingDiagnostics
+                            ? "Preparing Diagnostics…" : "Export Redacted Diagnostics…"
+                    ) {
+                        Task { await loadDiagnosticsPreview() }
+                    }
+                    .disabled(isLoadingDiagnostics)
+                    Spacer()
+                }
+                .accessibilityHint(
+                    "Previews and exports anonymous system and index counts without paths or file content"
+                )
+
+                Text(
+                    "Generates a JSON diagnostics snapshot containing counts, version, and error codes—never paths, filenames, queries, or file content."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
                 Button("Reset Local Index & Caches…", role: .destructive) {
                     isResetConfirmationPresented = true
                 }
@@ -302,6 +325,40 @@ struct SettingsView: View {
         .onDisappear {
             stopRecorder()
         }
+        .sheet(item: diagnosticsSheetBinding) { payload in
+            SettingsDiagnosticsSheet(
+                report: payload.report,
+                onSaved: { url in
+                    store.statusMessage =
+                        "Exported redacted diagnostics to \(url.lastPathComponent)."
+                },
+                onDismiss: {
+                    diagnosticsReport = nil
+                }
+            )
+        }
+    }
+
+    private struct DiagnosticsSheetPayload: Identifiable {
+        let id = UUID()
+        let report: RedactedDiagnosticsReport
+    }
+
+    private var diagnosticsSheetBinding: Binding<DiagnosticsSheetPayload?> {
+        Binding(
+            get: { diagnosticsReport.map { DiagnosticsSheetPayload(report: $0) } },
+            set: { newValue in
+                if newValue == nil {
+                    diagnosticsReport = nil
+                }
+            }
+        )
+    }
+
+    private func loadDiagnosticsPreview() async {
+        isLoadingDiagnostics = true
+        defer { isLoadingDiagnostics = false }
+        diagnosticsReport = await store.buildRedactedDiagnosticsReport()
     }
 
     private func toggleShortcutRecorder() {

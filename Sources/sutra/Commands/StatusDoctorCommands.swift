@@ -182,14 +182,40 @@ enum StatusDoctorCommands {
         arguments: [String],
         context: CLICommandContext
     ) async -> CLIRunResult {
-        let wantsJSON = arguments.contains("--json")
-        let unsupported = arguments.filter { $0 != "--json" }
-        guard unsupported.isEmpty else {
-            return CLIRunResult(
-                exitCode: .invalidArguments,
-                stderr:
-                    "Unsupported option(s) for 'doctor': \(unsupported.joined(separator: ", "))\n"
-            )
+        var wantsJSON = false
+        var exportPath: String?
+        var index = 0
+        while index < arguments.count {
+            let arg = arguments[index]
+            if arg == "--json" {
+                wantsJSON = true
+                index += 1
+            } else if arg == "--export" {
+                let nextIndex = index + 1
+                guard nextIndex < arguments.count, !arguments[nextIndex].hasPrefix("--") else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Missing destination path for '--export'.\n"
+                    )
+                }
+                exportPath = arguments[nextIndex]
+                index += 2
+            } else if arg.hasPrefix("--export=") {
+                let value = String(arg.dropFirst("--export=".count))
+                guard !value.isEmpty else {
+                    return CLIRunResult(
+                        exitCode: .invalidArguments,
+                        stderr: "Missing destination path for '--export='.\n"
+                    )
+                }
+                exportPath = value
+                index += 1
+            } else {
+                return CLIRunResult(
+                    exitCode: .invalidArguments,
+                    stderr: "Unsupported option(s) for 'doctor': \(arg)\n"
+                )
+            }
         }
 
         let helperDetail = await context.helperController?.currentStatus()
@@ -277,6 +303,55 @@ enum StatusDoctorCommands {
             logsDirectoryPath: context.storagePaths.logsDirectory.path(percentEncoded: false),
             status: statusText
         )
+
+        if let exportPath {
+            let wantsDirectory = exportPath.hasSuffix("/")
+            let expanded = (exportPath as NSString).expandingTildeInPath
+            let destinationURL = URL(
+                fileURLWithPath: expanded,
+                isDirectory: wantsDirectory || expanded.hasSuffix("/")
+            )
+            let prefs =
+                (try? SutraPreferencesStore(storagePaths: context.storagePaths)
+                    .load(fileManager: context.fileManager))
+                ?? .default
+            let redacted = await DiagnosticsExportService.buildRedactedReport(
+                storagePaths: context.storagePaths,
+                helperState: report.helperState.rawValue,
+                accessibleRootCount: accessibleRootCount,
+                visionOCRAvailable: visionAvailable,
+                appleFoundationModelsStatus: afmStatus.displayDescription,
+                preferences: RedactedDiagnosticsReport.PreferencesSummary(
+                    onDeviceAIEnabled: prefs.isOnDeviceAIEnabled,
+                    appLockEnabled: prefs.isAppLockEnabled,
+                    indexingPaused: prefs.isIndexingPaused,
+                    menuBarExtraEnabled: prefs.showMenuBarExtra
+                )
+            )
+            do {
+                let writtenURL = try DiagnosticsExportService.export(
+                    report: redacted,
+                    to: destinationURL,
+                    fileManager: context.fileManager
+                )
+                if wantsJSON {
+                    return CLIFormatting.encodeJSON(command: "doctor", payload: report)
+                }
+                let text =
+                    formatDoctorText(
+                        report: report,
+                        helperDetail: helperDetail,
+                        afmDescription: afmStatus.displayDescription
+                    )
+                    + "- Redacted Diagnostics Exported: \(writtenURL.path(percentEncoded: false))\n"
+                return CLIRunResult(exitCode: .success, stdout: text)
+            } catch {
+                return CLIRunResult(
+                    exitCode: .generalError,
+                    stderr: "Failed to write redacted diagnostics: \(error.localizedDescription)\n"
+                )
+            }
+        }
 
         if wantsJSON {
             return CLIFormatting.encodeJSON(command: "doctor", payload: report)
