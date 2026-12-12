@@ -6,197 +6,6 @@ import SutraIntelligence
 import SutraPersistence
 import SutraSearch
 
-/// Search modes defined in `ADR-010`.
-enum OverlaySearchMode: Equatable, Sendable {
-    case fileSearch
-    case commandMode
-    case askMode
-}
-
-/// Built-in and dynamic commands surfaced when typing `>` in the floating overlay.
-struct OverlayCommandItem: Identifiable, Equatable, Sendable {
-    enum Kind: Hashable, Sendable {
-        case openMainWindow
-        case openFullSearch
-        case openAskMyFiles
-        case openLocations
-        case openDuplicates
-        case openOrganizer
-        case openActivity
-        case openSettings
-        case toggleAppearance
-        case scanAllLocations
-        case scanRoot(UUID)
-        case retryFailedJobs
-        case pauseIndexing
-        case resumeIndexing
-        case lockApp
-        case copyDatabasePath
-    }
-
-    let kind: Kind
-    let title: String
-    let subtitle: String
-    let symbolName: String
-    let keywords: [String]
-
-    var id: String {
-        switch kind {
-        case .scanRoot(let id): "scanRoot-\(id.uuidString)"
-        default: "\(kind)"
-        }
-    }
-
-    static let allCommands: [OverlayCommandItem] = [
-        OverlayCommandItem(
-            kind: .openFullSearch,
-            title: "Open in Full Search",
-            subtitle: "Expand results in the main window Search view",
-            symbolName: "arrow.up.left.and.arrow.down.right",
-            keywords: ["search", "expand", "window", "results"]
-        ),
-        OverlayCommandItem(
-            kind: .openAskMyFiles,
-            title: "Open Ask My Files",
-            subtitle: "Ask grounded questions with page citations across indexed files",
-            symbolName: "bubble.left.and.text.bubble.right",
-            keywords: ["ask", "qa", "question", "citations", "ai"]
-        ),
-        OverlayCommandItem(
-            kind: .scanAllLocations,
-            title: "Scan All Locations",
-            subtitle: "Discover changed files and run pending extraction",
-            symbolName: "arrow.clockwise",
-            keywords: ["scan", "refresh", "index", "folders"]
-        ),
-        OverlayCommandItem(
-            kind: .pauseIndexing,
-            title: "Pause Indexing",
-            subtitle: "Pause background extraction and scheduled scans",
-            symbolName: "pause.circle",
-            keywords: ["pause", "indexing", "battery", "quiet"]
-        ),
-        OverlayCommandItem(
-            kind: .resumeIndexing,
-            title: "Resume Indexing",
-            subtitle: "Resume background extraction and scheduled scans",
-            symbolName: "play.circle",
-            keywords: ["resume", "indexing", "start"]
-        ),
-        OverlayCommandItem(
-            kind: .lockApp,
-            title: "Lock Sutra",
-            subtitle: "Lock Sutra behind Touch ID / macOS authentication",
-            symbolName: "lock",
-            keywords: ["lock", "security", "privacy", "touchid"]
-        ),
-        OverlayCommandItem(
-            kind: .openLocations,
-            title: "Manage Locations",
-            subtitle: "Add or remove folders Sutra is allowed to read",
-            symbolName: "externaldrive",
-            keywords: ["folders", "locations", "roots"]
-        ),
-        OverlayCommandItem(
-            kind: .openDuplicates,
-            title: "Open Duplicate Finder",
-            subtitle: "Review exact duplicates, similar images, and Trash recovery",
-            symbolName: "square.on.square",
-            keywords: ["duplicates", "similar", "images", "trash", "cleanup"]
-        ),
-        OverlayCommandItem(
-            kind: .openOrganizer,
-            title: "Open Folder Organizer",
-            subtitle: "Analyze folder structure, large files, and category proposals",
-            symbolName: "folder.badge.gearshape",
-            keywords: ["organize", "organizer", "analyse", "categories", "cleanup"]
-        ),
-        OverlayCommandItem(
-            kind: .openActivity,
-            title: "Open Activity",
-            subtitle: "Review recent scans and extraction issues",
-            symbolName: "clock.arrow.circlepath",
-            keywords: ["activity", "jobs", "queue", "failed"]
-        ),
-        OverlayCommandItem(
-            kind: .retryFailedJobs,
-            title: "Retry Failed Extraction Jobs",
-            subtitle: "Re-run any failed document or OCR jobs",
-            symbolName: "arrow.triangle.2.circlepath",
-            keywords: ["retry", "ocr", "failed", "jobs"]
-        ),
-        OverlayCommandItem(
-            kind: .openSettings,
-            title: "Open Settings",
-            subtitle: "Configure global search shortcut and local preferences",
-            symbolName: "gearshape",
-            keywords: ["settings", "shortcut", "hotkey", "preferences"]
-        ),
-        OverlayCommandItem(
-            kind: .toggleAppearance,
-            title: "Switch Light / Dark Appearance",
-            subtitle: "Cycle between System, Light, and Dark modes",
-            symbolName: "circle.lefthalf.filled",
-            keywords: ["appearance", "theme", "light", "dark", "mode"]
-        ),
-        OverlayCommandItem(
-            kind: .copyDatabasePath,
-            title: "Copy Database Path",
-            subtitle: "Copy Sutra's local SQLite index file path to the clipboard",
-            symbolName: "doc.on.clipboard",
-            keywords: ["database", "sqlite", "path", "copy", "debug"]
-        ),
-        OverlayCommandItem(
-            kind: .openMainWindow,
-            title: "Open Sutra Window",
-            subtitle: "Bring the management window to the front",
-            symbolName: "macwindow",
-            keywords: ["window", "overview", "home"]
-        ),
-    ]
-}
-
-/// Actions exposed in the `⌘K` overlay action palette for the currently selected search result.
-enum OverlayFileAction: String, CaseIterable, Identifiable, Sendable {
-    case open
-    case quickLook
-    case revealInFinder
-    case copyPath
-    case openInFullSearch
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .open: "Open File"
-        case .quickLook: "Quick Look"
-        case .revealInFinder: "Reveal in Finder"
-        case .copyPath: "Copy Path"
-        case .openInFullSearch: "Open in Full Search"
-        }
-    }
-
-    var shortcutHint: String {
-        switch self {
-        case .open: "↩"
-        case .quickLook: "⌘Y"
-        case .revealInFinder: "⌘↩"
-        case .copyPath: "⌘C"
-        case .openInFullSearch: "⇧⌘↩"
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .open: "arrow.up.forward.app"
-        case .quickLook: "eye"
-        case .revealInFinder: "finder"
-        case .copyPath: "doc.on.doc"
-        case .openInFullSearch: "magnifyingglass"
-        }
-    }
-}
-
 /// Observable state machine driving the floating overlay (`ADR-009`, `ADR-010`).
 @MainActor
 @Observable
@@ -314,10 +123,7 @@ final class SearchOverlayState {
             }
         }
 
-        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: dbPath),
-            let db = try? SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
-        else {
+        guard AppDatabaseSupport.databaseExists(at: storagePaths) else {
             availableCommands = baseCommands
             operatorChips = OperatorChipItem.buildChips(includeCommandChip: true)
             return
@@ -325,13 +131,16 @@ final class SearchOverlayState {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let meta = try? await db.read({ conn in
-                (
-                    try ScanRootRepository.listAll(on: conn),
-                    try SearchIndexRepository.listAllTagsWithCounts(limit: 12, on: conn),
-                    try SearchIndexRepository.topFileExtensions(limit: 6, on: conn)
-                )
-            }) {
+            if let meta = try? await AppDatabaseSupport.readOnly(
+                storagePaths: storagePaths,
+                { conn in
+                    (
+                        try ScanRootRepository.listAll(on: conn),
+                        try SearchIndexRepository.listAllTagsWithCounts(limit: 12, on: conn),
+                        try SearchIndexRepository.topFileExtensions(limit: 6, on: conn)
+                    )
+                })
+            {
                 self.operatorChips = OperatorChipItem.buildChips(
                     roots: meta.0,
                     tags: meta.1,
@@ -358,14 +167,8 @@ final class SearchOverlayState {
             selectedInspection = nil
             return
         }
-        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: dbPath),
-            let db = try? SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
-        else {
-            selectedInspection = nil
-            return
-        }
-        selectedInspection = try? await db.read { conn in
+        selectedInspection = try? await AppDatabaseSupport.readOnly(storagePaths: storagePaths) {
+            conn in
             let content = try FileContentRepository.find(fileID: hit.file.id, on: conn)
             let pages = try FileContentRepository.listPages(fileID: hit.file.id, on: conn)
             let tags = try SearchIndexRepository.listTagRecords(fileID: hit.file.id, on: conn)
@@ -410,8 +213,7 @@ final class SearchOverlayState {
             return
         }
 
-        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: dbPath) else {
+        guard AppDatabaseSupport.databaseExists(at: storagePaths) else {
             hasInitializedIndex = false
             results = []
             totalMatchedCount = 0
@@ -425,8 +227,20 @@ final class SearchOverlayState {
         defer { isSearching = false }
 
         do {
-            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
-            let response = try await SearchService().search(rawQuery: trimmed, limit: 20, in: db)
+            guard
+                let response = try await AppDatabaseSupport.withReadOnlyDatabase(
+                    storagePaths: storagePaths,
+                    { db in
+                        try await SearchService().search(rawQuery: trimmed, limit: 20, in: db)
+                    })
+            else {
+                hasInitializedIndex = false
+                results = []
+                totalMatchedCount = 0
+                selectedInspection = nil
+                errorMessage = nil
+                return
+            }
             results = response.results
             totalMatchedCount = response.totalMatchedCount
             durationMilliseconds = response.durationMilliseconds
@@ -461,8 +275,7 @@ final class SearchOverlayState {
             return
         }
 
-        let dbPath = storagePaths.databaseFileURL.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: dbPath) else {
+        guard AppDatabaseSupport.databaseExists(at: storagePaths) else {
             hasInitializedIndex = false
             askResponse = nil
             errorMessage = nil
@@ -474,13 +287,16 @@ final class SearchOverlayState {
         defer { isAsking = false }
 
         do {
-            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
-            askResponse = try await AskMyFilesService().ask(
-                question: question,
-                preferences: SutraPreferences(isOnDeviceAIEnabled: isOnDeviceAIEnabled),
-                topK: 6,
-                in: db
-            )
+            askResponse = try await AppDatabaseSupport.withReadOnlyDatabase(
+                storagePaths: storagePaths
+            ) { db in
+                try await AskMyFilesService().ask(
+                    question: question,
+                    preferences: SutraPreferences(isOnDeviceAIEnabled: isOnDeviceAIEnabled),
+                    topK: 6,
+                    in: db
+                )
+            }
             errorMessage = nil
         } catch let error as SutraError {
             askResponse = nil

@@ -33,9 +33,7 @@ final class AskCoordinator {
         let trimmed = questionText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        guard
-            let db = try? AppDatabaseSupport.openReadOnlyIfPresent(storagePaths: host.storagePaths)
-        else {
+        guard AppDatabaseSupport.databaseExists(at: host.storagePaths) else {
             host.errorMessage = "Add and scan a folder in Locations before asking questions."
             return
         }
@@ -63,17 +61,32 @@ final class AskCoordinator {
             }
         }
 
+        let storagePaths = host.storagePaths
+        let finalRootID = resolvedRootID
+        let finalFolder = folderFilter
+        let finalType = resolvedTypeFilter.isEmpty ? nil : resolvedTypeFilter
+        let finalTag = tagFilter
+
         do {
-            let response = try await AskMyFilesService().ask(
-                question: trimmed,
-                preferences: preferences,
-                rootID: resolvedRootID,
-                folderFilter: folderFilter,
-                typeFilter: resolvedTypeFilter.isEmpty ? nil : resolvedTypeFilter,
-                tagFilter: tagFilter,
-                topK: 8,
-                in: db
-            )
+            guard
+                let response = try await AppDatabaseSupport.withReadOnlyDatabase(
+                    storagePaths: storagePaths,
+                    { db in
+                        try await AskMyFilesService().ask(
+                            question: trimmed,
+                            preferences: preferences,
+                            rootID: finalRootID,
+                            folderFilter: finalFolder,
+                            typeFilter: finalType,
+                            tagFilter: finalTag,
+                            topK: 8,
+                            in: db
+                        )
+                    })
+            else {
+                host.errorMessage = "Add and scan a folder in Locations before asking questions."
+                return
+            }
             turns.append(AskConversationTurn(question: trimmed, response: response))
             questionText = ""
             if let firstCitation = response.citations.first {
@@ -93,34 +106,36 @@ final class AskCoordinator {
 
     func inspectCitation(_ citation: GroundedCitation) async {
         selectedCitation = citation
-        guard let host,
-            let db = try? AppDatabaseSupport.openReadOnlyIfPresent(storagePaths: host.storagePaths)
-        else {
+        guard let host else {
             selectedCitedInspection = nil
             return
         }
 
         let fileID = citation.fileID
-        selectedCitedInspection = try? await db.read { conn in
-            guard let summary = try IndexedFileRepository.findSummary(byID: fileID, on: conn) else {
-                return nil
-            }
-            let content = try FileContentRepository.find(fileID: fileID, on: conn)
-            let pages = try FileContentRepository.listPages(fileID: fileID, on: conn)
-            let tags = try SearchIndexRepository.listTagRecords(fileID: fileID, on: conn)
-            let insight = try FileInsightRepository.find(
-                fileID: fileID,
-                matchingRevision: summary.file.identity.revisionToken,
-                on: conn
-            )
-            return FileInspectionDetail(
-                summary: summary,
-                content: content,
-                pages: pages,
-                tags: tags,
-                insight: insight
-            )
-        }
+        selectedCitedInspection =
+            try? await AppDatabaseSupport.readOnly(
+                storagePaths: host.storagePaths
+            ) { conn in
+                guard let summary = try IndexedFileRepository.findSummary(byID: fileID, on: conn)
+                else {
+                    return nil
+                }
+                let content = try FileContentRepository.find(fileID: fileID, on: conn)
+                let pages = try FileContentRepository.listPages(fileID: fileID, on: conn)
+                let tags = try SearchIndexRepository.listTagRecords(fileID: fileID, on: conn)
+                let insight = try FileInsightRepository.find(
+                    fileID: fileID,
+                    matchingRevision: summary.file.identity.revisionToken,
+                    on: conn
+                )
+                return FileInspectionDetail(
+                    summary: summary,
+                    content: content,
+                    pages: pages,
+                    tags: tags,
+                    insight: insight
+                )
+            } ?? nil
     }
 
     func handoffFromOverlay(

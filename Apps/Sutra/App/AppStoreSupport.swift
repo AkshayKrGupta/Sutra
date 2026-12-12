@@ -61,6 +61,30 @@ enum AppDatabaseSupport {
         return try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
     }
 
+    nonisolated static func readOnly<T: Sendable>(
+        storagePaths: SutraStoragePaths,
+        _ work: @Sendable @escaping (SQLiteConnection) throws -> T
+    ) async throws -> T? {
+        try await withReadOnlyDatabase(storagePaths: storagePaths) { db in
+            try await db.read { conn in
+                try work(conn)
+            }
+        }
+    }
+
+    nonisolated static func withReadOnlyDatabase<T: Sendable>(
+        storagePaths: SutraStoragePaths,
+        _ body: @Sendable @escaping (SutraDatabase) async throws -> T
+    ) async throws -> T? {
+        try await Task.detached(priority: .userInitiated) {
+            guard databaseExists(at: storagePaths) else {
+                return nil
+            }
+            let db = try SutraDatabase(databaseURL: storagePaths.databaseFileURL, mode: .readOnly)
+            return try await body(db)
+        }.value
+    }
+
     static func withWriterDatabase<T>(
         storagePaths: SutraStoragePaths,
         _ body: @Sendable (SutraDatabase) async throws -> T
