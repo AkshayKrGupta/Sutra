@@ -32,7 +32,10 @@ struct ActivityView: View {
                     .padding(.vertical, 4)
                 }
 
-                HStack(spacing: 12) {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 125), spacing: 10)],
+                    spacing: 10
+                ) {
                     SutraMetricCard(
                         title: "Completed",
                         value: "\(store.completedJobCount)",
@@ -40,7 +43,7 @@ struct ActivityView: View {
                     )
                     SutraMetricCard(
                         title: "Pending",
-                        value: "\(store.queuedJobCount)",
+                        value: "\(store.pendingJobCount)",
                         tint: SutraTheme.copperAccent
                     )
                     SutraMetricCard(
@@ -53,17 +56,26 @@ struct ActivityView: View {
                         value: "\(store.failedJobCount)",
                         tint: store.failedJobCount > 0 ? .orange : .secondary
                     )
-                    if store.failedJobCount > 0 {
+                }
+                .padding(.vertical, 6)
+
+                if store.failedJobCount > 0 {
+                    HStack {
+                        Text("\(store.failedJobCount) file(s) could not be extracted automatically.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
                         Button("Retry Failed") {
                             Task {
                                 await store.retryFailedJobs()
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
                         .disabled(store.isScanning)
                     }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 6)
 
                 ForEach(store.failedOrSkippedJobs) { job in
                     let file = store.failedJobFiles[job.fileID]
@@ -124,13 +136,20 @@ struct ActivityView: View {
                     .foregroundStyle(.secondary)
                 } else {
                     ForEach(store.recentSessions) { session in
+                        let locationName =
+                            session.rootID.flatMap { rootID in
+                                store.roots.first(where: { $0.id == rootID })?.displayName
+                            } ?? "All Locations"
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
                                 SutraBadgePill(
-                                    text: session.status.rawValue.capitalized,
+                                    text: session.status == .running
+                                        ? "In Progress" : session.status.rawValue.capitalized,
                                     symbolName: symbol(for: session.status),
                                     tint: tint(for: session.status)
                                 )
+                                Text(locationName)
+                                    .font(.callout.weight(.medium))
                                 Spacer()
                                 Text(
                                     session.startedAt.formatted(
@@ -142,7 +161,9 @@ struct ActivityView: View {
                                 .foregroundStyle(.secondary)
                             }
                             Text(
-                                "Discovered \(session.discoveredCount) — Added \(session.addedCount), Updated \(session.updatedCount), Moved \(session.movedCount), Missing \(session.deletedCount), Inaccessible \(session.inaccessibleCount)"
+                                session.status == .running
+                                    ? "Scanning folder contents…"
+                                    : "Discovered \(session.discoveredCount) — Added \(session.addedCount), Updated \(session.updatedCount), Moved \(session.movedCount), Missing \(session.deletedCount), Inaccessible \(session.inaccessibleCount)"
                             )
                             .font(.callout)
                             .foregroundStyle(.secondary)

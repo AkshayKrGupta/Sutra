@@ -1070,4 +1070,92 @@ struct SutraAppTests {
             }
         )
     }
+
+    @Test("M14 live preparation state tracks running/retry jobs, phases, per-root pending counts, and Ask citation toggle")
+    @MainActor
+    func m14LiveProgressAndCitationClearTest() async throws {
+        // 1. IndexingProgressState phase transitions
+        let discovering = IndexingProgressState(
+            completedCount: 0,
+            totalCount: 0,
+            pendingCount: 0,
+            isScanning: true,
+            isPaused: false,
+            activeRootName: "Documents"
+        )
+        #expect(discovering.phase == .discovering)
+        #expect(discovering.isVisible)
+        #expect(discovering.detailLine.contains("Documents"))
+
+        let preparing = IndexingProgressState(
+            completedCount: 40,
+            totalCount: 100,
+            pendingCount: 60,
+            isScanning: false,
+            isPaused: false,
+            activeRootName: "Downloads"
+        )
+        #expect(preparing.phase == .preparing)
+        #expect(preparing.isVisible)
+        #expect(preparing.statusLine == "Preparing 40 / 100 files…")
+
+        let attention = IndexingProgressState(
+            completedCount: 98,
+            totalCount: 98,
+            pendingCount: 0,
+            isScanning: false,
+            isPaused: false,
+            failedCount: 2
+        )
+        #expect(attention.phase == .attention)
+        #expect(!attention.isVisible)
+        #expect(attention.detailLine.contains("2 file(s)"))
+
+        // 2. LocationsCoordinator aggregates queued + running + retryScheduled jobs & active session
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraM14Progress-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "Projects", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("project spec notes".utf8).write(to: folder.appending(path: "spec.txt"))
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: BackgroundHelperController(
+                client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable")
+            )
+        )
+        await store.setIndexingPaused(true)
+        await store.addAndScanFolder(at: folder)
+
+        // While paused after scan, the extraction job remains pending in SQLite and per-root metrics reflect it.
+        let root = try #require(store.roots.first)
+        let pendingMetrics = try #require(store.rootMetricsByID[root.id])
+        #expect(pendingMetrics.pendingJobCount == 1)
+        #expect(pendingMetrics.isPreparing)
+        #expect(store.pendingJobCount == 1)
+        #expect(store.indexingProgress.phase == .paused)
+
+        // Resuming processes the queued job and clears pending counts.
+        await store.setIndexingPaused(false)
+        await store.scanAllRoots()
+        let readyMetrics = try #require(store.rootMetricsByID[root.id])
+        #expect(readyMetrics.pendingJobCount == 0)
+        #expect(!readyMetrics.isPreparing)
+        #expect(store.indexingProgress.phase == .idle)
+
+        // 3. AskCoordinator citation clear resets split-view selection cleanly.
+        store.ask.questionText = "project spec"
+        await store.submitAskQuestion()
+        #expect(store.ask.selectedCitation != nil)
+        store.ask.clearSelectedCitation()
+        #expect(store.ask.selectedCitation == nil)
+        #expect(store.ask.selectedCitedInspection == nil)
+    }
 }

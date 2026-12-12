@@ -1,4 +1,4 @@
-# Sutra --- Post-v0.1 Milestones (M8--M13): Clean Code, UI/UX & Feature Roadmap
+# Sutra --- Post-v0.1 Milestones (M8--M14): Clean Code, UI/UX & Feature Roadmap
 
 **Purpose:** Detailed engineering, UI/UX, and clean-code blueprint for all milestones following v0.1 (`M0`--`M7`).  
 **Baseline:** Must preserve all constraints in [`ADRs.md`](ADRs.md), [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md), [`UI_UX_DESIGN.md`](UI_UX_DESIGN.md), and [`Documentation/ARCHITECTURE_BOUNDARIES.md`](../Documentation/ARCHITECTURE_BOUNDARIES.md).  
@@ -16,6 +16,7 @@
 | **M11** | Duplicate UX, Scale & At-Rest Security | LSH image clustering, Smart Keep rules, metadata diff, loupe & Undo toast, DB security hardening & shell completions | `v0.4` | Completed |
 | **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` | Completed |
 | **M13** | Clean Code Governance, Profiling & E2E Test Hardening | Swift 6 concurrency/memory benchmarks, CI complexity/file-size guardrails, full GUI/Overlay/XPC integration & VoiceOver test suites | `v0.5+` / Continuous | Planned |
+| **M14** | UX Clarity, Live Background Visibility & View Decongestion | Live Overview/Locations/MenuBar preparation progress, decongestion of Search & Ask My Files default views, and native macOS polish across all secondary screens | `v0.6` | Completed |
 
 ---
 
@@ -206,3 +207,36 @@ Implements deferred capability `PRODUCT_SPEC.md` §6.5 and `ADR-010` (`?` prefix
 ### Exit Criteria
 - CI enforces formatting, boundary checks, scale benchmarks, and expanded `SutraAppTests` + integration coverage.
 - Zero main-thread database/IO bottlenecks or Swift 6 concurrency warnings remain across the workspace.
+
+---
+
+## M14 --- UX Clarity, Live Background Visibility & View Decongestion (`v0.6`)
+
+**Status:** Completed. Grounded in `PID/UI_UX_DESIGN.md` principles (*Visibility of System Status*, progressive disclosure, calm native macOS surfaces, one clear primary action per screen).
+
+### M14.1 --- Live Preparation & Background Progress Visibility
+- **Full Queue & Running-Job Telemetry (`LocationsCoordinator`, `MainWindowView`):** Forward `runningJobCount` and `retryScheduledJobCount` from `IndexHealthSnapshot`, expose preparation phases (`discovering`, `extracting`, `paused`, `attention`, `ready`) in `IndexingProgressState`, and keep `MainWindowView` polling active whenever background extraction or FSEvents/startup scans are running (even when `store.isScanning` is `false`). Also surface per-root pending extraction counts (`pendingJobCount`) in `RootMetricsSummary`.
+- **Overview Preparation Card (`OverviewView`):** Surface a live Preparation Status card showing active scan/extraction progress (`"Preparing X / Y files…"`), progress bar, plain-language phase description, Pause/Resume & View Activity controls, and clearer readiness subtitles on the `Extracted Content` metric card and `Background Helper` status row.
+- **Locations, Onboarding & Menu Bar Progress (`LocationsView`, `OnboardingView`, `SutraApp`):** Show per-location preparation badges on `LocationRowView`, non-blocking preparation feedback during Onboarding Step 2, and live preparation counts in `MenuBarExtra`.
+
+### M14.2 --- Search Tab Default View Decongestion (`FilesMetadataView`)
+- **Conditional Inspector (`Progressive Disclosure`):** Hide the empty right-hand `FileDetailPane` until a file is selected (or multi-selection is active), giving the search canvas full horizontal breathing room. Tuck low-level fields (`Revision Token`, `System Identity`, `Internal ID`, `UTI`) inside a `Technical Details` disclosure group in `FileDetailPane`.
+- **Streamlined Header & Filter Popover:** Keep a single calm search input bar + primary `Location` / `Sort` controls, moving secondary `Scope` and `Status` pickers into a compact `Filters` popover with an active-filter indicator.
+- **Calm Search Landing State:** When the query is empty and `Browse All Files` is not toggled on, show operator chips, Smart Collection quick-launch cards, and a compact `"Recently Indexed"` preview (`10` items) with a one-click `"Browse All (N)"` control instead of dumping 500 unranked rows on tab load.
+
+### M14.3 --- Ask My Files Default View Decongestion (`AskMyFilesView`)
+- **Contextual Split Reveal:** Collapse `sourceInspectorColumn` until an answer returns a citation or the user selects a citation pill, keeping the initial prompt view centered and unobstructed (`~740 pt` reading width).
+- **Clean Empty States & Starter Prompts:** Hide dead `scopeHeaderBar` / disabled `composerBar` chrome when `store.roots.isEmpty`. When folders exist and `askTurns.isEmpty`, show a calm prompt hero with clickable starter questions tailored to the user's indexed folders/types and a comfortable multi-line composer.
+- **Cleaner Scope Controls:** Replace the cramped inline `Type (e.g. pdf)` text field with a clean `File Type` menu (`All Types`, indexed extensions, or custom clearable filter) alongside `Folder Scope` and optional `Collection` menus.
+
+### M14.4 --- Secondary Screens & Windows UX Polish
+- **Main Window Shell (`MainWindowView`):** Auto-dismiss routine `statusMessage` confirmations after a brief toast interval, clear `activeSmartCollectionID` when search input is manually cleared, and consolidate bottom insets cleanly.
+- **Locations & Exclusions (`LocationsView`, `RootExclusionsSheet`):** Move secondary row actions (`Reveal in Finder`, `Remove Location`) into a clean overflow menu alongside the context menu so paths and metrics never squeeze at `620 pt`; show sample matched relative paths and a loading indicator in `RootExclusionsSheet`.
+- **Activity (`ActivityView`):** Use an adaptive grid for job summary cards, label each scan session with its folder name (or `"All Locations"`), and use plain-language error summaries.
+- **Organizer & Duplicates (`OrganizerView`, `DuplicatesView`):** Remove duplicate empty-state action buttons, collapse Organizer categories by default when >3 groups exist, move target folder renaming into a compact popover/inline trigger, split `DuplicatesView`'s crowded toolbar into two calm rows, and soften `SHA-256`/`dHash` terminology in beginner-facing labels.
+- **Settings, Overlay & App Lock (`SettingsView`, `SearchOverlayAskModeView`, `SearchOverlaySubcomponents`, `AppLockOverlayView`):** Group technical paths/diagnostics/reset into an `Advanced & Diagnostics` section in `SettingsView`; make `SearchOverlayAskModeView` answers scrollable instead of truncating at 6 lines; tighten `SearchOverlayFooterBar` at `680 pt`; ensure `AppLockOverlayView` fits comfortably within `460 pt` minimum height.
+
+### Exit Criteria
+- Adding or scanning a folder visibly reports live progress on `Overview`, `Locations`, `Activity`, and `MenuBarExtra` throughout discovery and extraction.
+- Opening `Search` or `Ask My Files` presents an uncrowded, progressive-disclosure default view without empty split-pane dead space.
+- All secondary screens remain legible and uncluttered at `620×460` minimum window size in Light and Dark modes, with `swift test` green.

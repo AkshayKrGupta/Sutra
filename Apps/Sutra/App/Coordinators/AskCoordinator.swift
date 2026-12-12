@@ -159,6 +159,11 @@ final class AskCoordinator {
         }
     }
 
+    func clearSelectedCitation() {
+        selectedCitation = nil
+        selectedCitedInspection = nil
+    }
+
     func clearHistory() {
         turns.removeAll()
         selectedCitation = nil

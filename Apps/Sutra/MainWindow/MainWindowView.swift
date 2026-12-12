@@ -270,21 +270,32 @@ struct MainWindowView: View {
         .onChange(of: store.isScanning) { _, scanning in
             if scanning { isProgressStripDismissed = false }
         }
-        .onChange(of: store.queuedJobCount) { oldValue, newValue in
+        .onChange(of: store.pendingJobCount) { oldValue, newValue in
             if newValue > 0 && oldValue == 0 { isProgressStripDismissed = false }
         }
+        .onChange(of: store.hasActiveScanSession) { _, active in
+            if active { isProgressStripDismissed = false }
+        }
         .task(
-            id: "\(store.isScanning)|\(store.queuedJobCount)|\(store.preferences.isIndexingPaused)"
+            id:
+                "\(store.isScanning)|\(store.hasActiveScanSession)|\(store.pendingJobCount)|\(store.preferences.isIndexingPaused)"
         ) {
             guard
                 store.isScanning
-                    || (!store.preferences.isIndexingPaused && store.queuedJobCount > 0)
+                    || store.hasActiveScanSession
+                    || (!store.preferences.isIndexingPaused && store.pendingJobCount > 0)
             else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { break }
                 await store.refreshFromDatabase(fallbackMessage: "Unable to refresh progress.")
             }
+        }
+        .task(id: store.statusMessage) {
+            guard let message = store.statusMessage else { return }
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled, store.statusMessage == message else { return }
+            store.statusMessage = nil
         }
         .task {
             await store.bootstrap()
@@ -335,9 +346,18 @@ struct MainWindowView: View {
                 SutraWordmarkView(style: .sidebar, showTagline: false)
                     .layoutPriority(1)
                 Spacer(minLength: 4)
-                if store.isScanning {
-                    ProgressView()
-                        .controlSize(.small)
+                if store.indexingProgress.isVisible && !store.indexingProgress.isPaused {
+                    HStack(spacing: 5) {
+                        ProgressView()
+                            .controlSize(.small)
+                        if store.activeFileCount > 0 {
+                            Text("\(store.activeFileCount)")
+                                .font(.caption2.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .help(store.indexingProgress.statusLine)
                 } else {
                     Text("\(store.activeFileCount)")
                         .font(.caption2.weight(.medium))

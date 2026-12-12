@@ -97,11 +97,14 @@ quick retrieval.
 
 ### Overview
 
-Show a calm summary: - indexed locations; - number of indexed files; -
-indexing/background status; - recent activity; - useful entry points to
-Search, Duplicates and Organizer.
+Show a calm summary: - live preparation status card whenever Sutra is scanning, extracting text/OCR, paused, or has attention items (plus a compact "up to date" state when idle); - indexed locations; - number of indexed files and extraction readiness; - background helper activity; - recent activity; - useful entry points to Search, Duplicates and Organizer.
 
 Avoid vanity metrics and large dashboard cards.
+
+### Search & Ask My Files (Progressive Disclosure)
+
+-   **Search (`FilesMetadataView`):** Do not reserve half the window for an empty `"Select a File"` inspector before a file is chosen. On empty query, show a calm start page with operator hints, Smart Collections, and a compact recently-indexed preview (with an explicit `"Browse All"` toggle) rather than dumping hundreds of unranked rows. Tuck diagnostic/secondary pickers (`Scope`, `Status`) into a `Filters` popover.
+-   **Ask My Files (`AskMyFilesView`):** Start as a focused single-column canvas with clickable starter prompts and clean scope menus; reveal the split `Cited Source Inspector` only once a citation is available or selected. Hide composer/scope chrome when no folders are added yet.
 
 ### Locations
 

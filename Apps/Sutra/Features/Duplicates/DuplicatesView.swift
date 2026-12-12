@@ -128,16 +128,18 @@ struct DuplicatesView: View {
 
                 Spacer()
 
-                Button {
-                    Task { await store.analyzeDuplicates() }
-                } label: {
-                    Label(
-                        store.isAnalyzingDuplicates ? "Analyzing…" : "Scan for Duplicates",
-                        systemImage: "arrow.triangle.2.circlepath"
-                    )
+                if store.duplicateReport != nil {
+                    Button {
+                        Task { await store.analyzeDuplicates() }
+                    } label: {
+                        Label(
+                            store.isAnalyzingDuplicates ? "Analyzing…" : "Re-Scan",
+                            systemImage: "arrow.triangle.2.circlepath"
+                        )
+                    }
+                    .controlSize(.small)
+                    .disabled(store.isAnalyzingDuplicates || store.isPerformingFileOperation)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(store.isAnalyzingDuplicates || store.isPerformingFileOperation)
             }
         }
     }
@@ -149,20 +151,20 @@ struct DuplicatesView: View {
             spacing: 12
         ) {
             SutraMetricCard(
-                title: "Exact Groups (SHA-256)",
+                title: "Exact Copies",
                 value: "\(report.exactGroups.count)",
                 subtitle: ByteCountFormatter.string(
-                    fromByteCount: exactSavings, countStyle: .file) + " reclaimable",
+                    fromByteCount: exactSavings, countStyle: .file) + " reclaimable • verified",
                 tint: .green
             )
             SutraMetricCard(
-                title: "Near-Duplicate Images",
+                title: "Near-Duplicates",
                 value: "\(report.nearDuplicateGroups.count)",
-                subtitle: "dHash + Vision feature print",
+                subtitle: "Visual & size match",
                 tint: SutraTheme.copperAccent
             )
             SutraMetricCard(
-                title: "Visually Similar Images",
+                title: "Visually Similar",
                 value: "\(report.visuallySimilarGroups.count)",
                 subtitle: "Manual review only",
                 tint: .secondary
@@ -175,7 +177,7 @@ struct DuplicatesView: View {
             (selectedCategory == .exactDuplicate && !report.exactGroups.isEmpty)
             || (selectedCategory == .nearDuplicate && !report.nearDuplicateGroups.isEmpty)
 
-        return HStack(spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
             Picker("Category", selection: $selectedCategory) {
                 Text("Exact (\(report.exactGroups.count))")
                     .tag(DuplicateMatchKind.exactDuplicate)
@@ -186,41 +188,47 @@ struct DuplicatesView: View {
             }
             .pickerStyle(.segmented)
 
-            Spacer()
+            if canAutoSelectKeep || !store.selectedDuplicateFileIDs.isEmpty {
+                HStack(spacing: 10) {
+                    if canAutoSelectKeep {
+                        Picker("Keep Rule", selection: $store.duplicateKeepRule) {
+                            ForEach(DuplicateKeepRule.allCases) { rule in
+                                Text(rule.displayName).tag(rule)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 170)
 
-            if canAutoSelectKeep {
-                Picker("Keep Rule", selection: $store.duplicateKeepRule) {
-                    ForEach(DuplicateKeepRule.allCases) { rule in
-                        Text(rule.displayName).tag(rule)
+                        Button("Select Non-Keep Copies") {
+                            store.selectNonKeepDuplicates(
+                                for: selectedCategory,
+                                resolutionHints: resolutionPixelCounts
+                            )
+                        }
+                        .controlSize(.small)
+                    }
+
+                    Spacer()
+
+                    if !store.selectedDuplicateFileIDs.isEmpty {
+                        Button("Clear Selection") {
+                            store.selectedDuplicateFileIDs.removeAll()
+                        }
+                        .controlSize(.small)
+
+                        Button(
+                            "Move \(store.selectedDuplicateFileIDs.count) to Trash…",
+                            role: .destructive
+                        ) {
+                            isTrashConfirmationPresented = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .controlSize(.small)
+                        .disabled(store.isPerformingFileOperation)
                     }
                 }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 170)
-
-                Button("Select Non-Keep Copies") {
-                    store.selectNonKeepDuplicates(
-                        for: selectedCategory,
-                        resolutionHints: resolutionPixelCounts
-                    )
-                }
-                .controlSize(.small)
-            }
-
-            if !store.selectedDuplicateFileIDs.isEmpty {
-                Button("Clear Selection") {
-                    store.selectedDuplicateFileIDs.removeAll()
-                }
-                .controlSize(.small)
-
-                Button("Move \(store.selectedDuplicateFileIDs.count) to Trash…", role: .destructive)
-                {
-                    isTrashConfirmationPresented = true
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .controlSize(.small)
-                .disabled(store.isPerformingFileOperation)
             }
         }
     }

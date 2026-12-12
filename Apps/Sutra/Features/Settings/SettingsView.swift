@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var isResetConfirmationPresented = false
     @State private var diagnosticsReport: RedactedDiagnosticsReport?
     @State private var isLoadingDiagnostics = false
+    @State private var isAdvancedExpanded = false
 
     var body: some View {
         Form {
@@ -166,14 +167,8 @@ struct SettingsView: View {
                     )
                 )
 
-                LabeledContent("Database Path") {
-                    Text(store.storagePaths.databaseFileURL.path(percentEncoded: false))
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                }
-
                 Text(
-                    "Sutra stores metadata, extracted text, and FTS5 search data locally. Original files remain untouched in your chosen folders."
+                    "Sutra stores metadata and extracted search data locally on your Mac. Original files remain untouched in your chosen folders."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -255,39 +250,48 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Local Data & Maintenance") {
-                HStack {
-                    Button(
-                        isLoadingDiagnostics
-                            ? "Preparing Diagnostics…" : "Export Redacted Diagnostics…"
-                    ) {
-                        Task { await loadDiagnosticsPreview() }
+            Section {
+                DisclosureGroup("Advanced & Diagnostics", isExpanded: $isAdvancedExpanded) {
+                    LabeledContent("Database Path") {
+                        Text(store.storagePaths.databaseFileURL.path(percentEncoded: false))
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
                     }
-                    .disabled(isLoadingDiagnostics)
-                    Spacer()
+
+                    HStack {
+                        Button(
+                            isLoadingDiagnostics
+                                ? "Preparing Diagnostics…" : "Export Redacted Diagnostics…"
+                        ) {
+                            Task { await loadDiagnosticsPreview() }
+                        }
+                        .disabled(isLoadingDiagnostics)
+                        Spacer()
+                    }
+                    .accessibilityHint(
+                        "Previews and exports anonymous system and index counts without paths or file content"
+                    )
+
+                    Text(
+                        "Generates a JSON diagnostics snapshot containing counts, version, and error codes—never paths, filenames, queries, or file content."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                    Button("Reset Local Index & Caches…", role: .destructive) {
+                        isResetConfirmationPresented = true
+                    }
+                    .disabled(store.isScanning || store.isPerformingFileOperation)
+                    .accessibilityHint(
+                        "Clears Sutra's local SQLite index and caches without touching original files"
+                    )
+
+                    Text(
+                        "Clears Sutra's local SQLite database and caches so you can start fresh. Original user files and folders on disk are never touched."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
-                .accessibilityHint(
-                    "Previews and exports anonymous system and index counts without paths or file content"
-                )
-
-                Text(
-                    "Generates a JSON diagnostics snapshot containing counts, version, and error codes—never paths, filenames, queries, or file content."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-                Button("Reset Local Index & Caches…", role: .destructive) {
-                    isResetConfirmationPresented = true
-                }
-                .disabled(store.isScanning || store.isPerformingFileOperation)
-                .accessibilityHint(
-                    "Clears Sutra's local SQLite index and caches without touching original files")
-
-                Text(
-                    "Clears Sutra's local SQLite database and caches so you can start fresh. Original user files and folders on disk are never touched."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
 
             Section("About Sutra") {

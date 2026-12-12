@@ -13,6 +13,8 @@ struct FilesMetadataView: View {
     @State private var newCollectionName = ""
     @State private var newCollectionSymbol = "folder.badge.magnifyingglass"
     @State private var batchTagText = ""
+    @State private var isBrowsingAllFiles = false
+    @State private var isFilterPopoverPresented = false
     @FocusState private var isResultsListFocused: Bool
     @FocusState private var isSearchFieldFocused: Bool
 
@@ -22,6 +24,18 @@ struct FilesMetadataView: View {
 
     private var isShowingSearchResults: Bool {
         !trimmedQuery.isEmpty && store.searchResponse != nil
+    }
+
+    private var isExplicitFilterActive: Bool {
+        store.selectedRootFilterID != nil
+            || store.selectedStatusFilter != nil
+            || store.selectedSearchScope != .all
+            || store.activeSmartCollectionID != nil
+    }
+
+    private var activeSecondaryFilterCount: Int {
+        (store.selectedSearchScope == .all ? 0 : 1)
+            + (store.selectedStatusFilter == nil ? 0 : 1)
     }
 
     private var selectedSummary: IndexedFileSummary? {
@@ -49,15 +63,6 @@ struct FilesMetadataView: View {
                 }
                 Divider()
                 filterBar
-                if trimmedQuery.isEmpty {
-                    SutraOperatorChipRow(chips: store.operatorChips) { insertion in
-                        store.searchQueryText = insertion
-                        isSearchFieldFocused = true
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.bar.opacity(0.6))
-                }
                 Divider()
                 resultsContent
                 if selectedFileIDs.count > 1 {
@@ -86,7 +91,9 @@ struct FilesMetadataView: View {
             }
             .frame(minWidth: 360)
 
-            detailPane
+            if !selectedFileIDs.isEmpty {
+                detailPane
+            }
         }
         .task(id: searchTaskKey) {
             if !trimmedQuery.isEmpty {
@@ -184,6 +191,9 @@ struct FilesMetadataView: View {
                 },
                 onRemoveTag: { tag in
                     await store.removeTag(tag, fromFileID: selected.id)
+                },
+                onClose: {
+                    selectedFileIDs.removeAll()
                 }
             )
             .frame(minWidth: 300, idealWidth: 380)
@@ -216,7 +226,7 @@ struct FilesMetadataView: View {
                 .foregroundStyle(.secondary)
 
             TextField(
-                "Search filenames, text, OCR, type:pdf, tag:invoice, in:Downloads…",
+                "Search files, text, or filters like type:pdf…",
                 text: $store.searchQueryText
             )
             .textFieldStyle(.plain)
@@ -264,21 +274,13 @@ struct FilesMetadataView: View {
 
     private var filterBar: some View {
         HStack(spacing: 8) {
-            Picker("Scope", selection: $store.selectedSearchScope) {
-                Text("All Fields").tag(SearchSourceScope.all)
-                Text("Filename").tag(SearchSourceScope.filename)
-                Text("Content").tag(SearchSourceScope.content)
-                Text("OCR Text").tag(SearchSourceScope.ocr)
-            }
-            .frame(maxWidth: 130)
-
             Picker("Location", selection: $store.selectedRootFilterID) {
                 Text("All Locations").tag(UUID?.none)
                 ForEach(store.roots) { root in
                     Text(root.displayName).tag(UUID?.some(root.id))
                 }
             }
-            .frame(maxWidth: 160)
+            .frame(maxWidth: 165)
 
             if isShowingSearchResults {
                 Picker("Sort", selection: $store.selectedSortOrder) {
@@ -286,16 +288,35 @@ struct FilesMetadataView: View {
                         Text(order.displayName).tag(order)
                     }
                 }
-                .frame(maxWidth: 165)
-            } else {
-                Picker("Status", selection: $store.selectedStatusFilter) {
-                    Text("All Statuses").tag(FileStatus?.none)
-                    Text("Active").tag(FileStatus?.some(.active))
-                    Text("Missing").tag(FileStatus?.some(.missing))
-                    Text("Inaccessible").tag(FileStatus?.some(.inaccessible))
-                    Text("Trashed").tag(FileStatus?.some(.trashed))
+                .frame(maxWidth: 160)
+            }
+
+            Button {
+                isFilterPopoverPresented.toggle()
+            } label: {
+                Label(
+                    activeSecondaryFilterCount > 0
+                        ? "Filters (\(activeSecondaryFilterCount))" : "Filters",
+                    systemImage: activeSecondaryFilterCount > 0
+                        ? "line.3.horizontal.decrease.circle.fill"
+                        : "line.3.horizontal.decrease.circle"
+                )
+            }
+            .controlSize(.small)
+            .foregroundStyle(activeSecondaryFilterCount > 0 ? SutraTheme.copperAccent : .primary)
+            .popover(isPresented: $isFilterPopoverPresented, arrowEdge: .bottom) {
+                SearchFilterPopoverView(
+                    scope: $store.selectedSearchScope,
+                    statusFilter: $store.selectedStatusFilter
+                )
+            }
+
+            if isBrowsingAllFiles && trimmedQuery.isEmpty && !isExplicitFilterActive {
+                Button("Search Home") {
+                    isBrowsingAllFiles = false
+                    selectedFileIDs.removeAll()
                 }
-                .frame(maxWidth: 135)
+                .controlSize(.small)
             }
 
             if !trimmedQuery.isEmpty {
@@ -309,9 +330,11 @@ struct FilesMetadataView: View {
 
             Spacer()
 
-            Text(resultSummaryLabel)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if isShowingSearchResults || isBrowsingAllFiles || isExplicitFilterActive {
+                Text(resultSummaryLabel)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -361,7 +384,7 @@ struct FilesMetadataView: View {
                 .onKeyPress(.space) { handleListQuickLook() }
                 .onKeyPress(.return) { handleListOpen() }
             }
-        } else if store.files.isEmpty {
+        } else if store.roots.isEmpty && store.files.isEmpty {
             ContentUnavailableView {
                 Label("No Stored File Metadata", systemImage: "doc.text.magnifyingglass")
             } description: {
@@ -369,13 +392,39 @@ struct FilesMetadataView: View {
                     "Add and scan a folder location to search filenames, extracted text, OCR pages, and tags here."
                 )
             } actions: {
-                if store.roots.isEmpty {
-                    Button("Go to Locations") {
-                        onNavigate(.locations)
-                    }
-                    .buttonStyle(.borderedProminent)
+                Button("Go to Locations") {
+                    onNavigate(.locations)
                 }
+                .buttonStyle(.borderedProminent)
             }
+        } else if trimmedQuery.isEmpty && !isBrowsingAllFiles && !isExplicitFilterActive {
+            SearchLandingView(
+                operatorChips: store.operatorChips,
+                smartCollections: store.smartCollections,
+                recentFiles: Array(store.files.prefix(8)),
+                totalActiveCount: store.activeFileCount,
+                isPreparingFiles: store.indexingProgress.isVisible,
+                onInsertOperator: { insertion in
+                    store.searchQueryText = insertion
+                    isSearchFieldFocused = true
+                },
+                onOpenCollection: { collection in
+                    Task { await store.openSmartCollection(collection) }
+                },
+                onSelectFile: { fileID in
+                    selectedFileIDs = [fileID]
+                    primarySelectedID = fileID
+                },
+                onBrowseAll: {
+                    isBrowsingAllFiles = true
+                }
+            )
+        } else if store.files.isEmpty {
+            ContentUnavailableView(
+                "No Files Match Current Filters",
+                systemImage: "line.3.horizontal.decrease.circle",
+                description: Text("Try clearing the Location or Status filter.")
+            )
         } else {
             VStack(spacing: 0) {
                 List(store.files, selection: $selectedFileIDs) { summary in

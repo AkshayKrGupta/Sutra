@@ -142,6 +142,176 @@ struct SearchFileContextMenu: View {
     }
 }
 
+/// Calm empty-query landing canvas for the Search tab (`M14.2`).
+struct SearchLandingView: View {
+    let operatorChips: [OperatorChipItem]
+    let smartCollections: [SmartCollection]
+    let recentFiles: [IndexedFileSummary]
+    let totalActiveCount: Int
+    let isPreparingFiles: Bool
+    let onInsertOperator: (String) -> Void
+    let onOpenCollection: (SmartCollection) -> Void
+    let onSelectFile: (UUID) -> Void
+    let onBrowseAll: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Quick Filters")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    SutraOperatorChipRow(chips: operatorChips) { insertion in
+                        onInsertOperator(insertion)
+                    }
+                }
+
+                if !smartCollections.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Smart Collections")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 155), spacing: 8)],
+                            spacing: 8
+                        ) {
+                            ForEach(smartCollections) { collection in
+                                Button {
+                                    onOpenCollection(collection)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: collection.symbolName)
+                                            .foregroundStyle(SutraTheme.copperAccent)
+                                        Text(collection.name)
+                                            .font(.callout.weight(.medium))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(SutraTheme.cardFill)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(SutraTheme.hairlineBorder, lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                if !recentFiles.isEmpty {
+                    SutraSurfaceCard(padding: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label("Recently Indexed", systemImage: "clock")
+                                    .font(.headline)
+                                Spacer()
+                                Button("Browse All (\(totalActiveCount)) →", action: onBrowseAll)
+                                    .buttonStyle(.link)
+                                    .font(.callout)
+                            }
+                            Divider()
+                            ForEach(recentFiles) { summary in
+                                Button {
+                                    onSelectFile(summary.id)
+                                } label: {
+                                    FileResultRow(
+                                        file: summary.file,
+                                        snippet: nil,
+                                        matchBadge: nil,
+                                        symbolName: SearchMatchFormatting.fileSymbolName(
+                                            for: summary.file)
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if summary.id != recentFiles.last?.id {
+                                    Divider()
+                                }
+                            }
+                        }
+                    }
+                } else if isPreparingFiles {
+                    SutraSurfaceCard(padding: 14) {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Preparing files in your folders — results will appear here shortly.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+}
+
+/// Secondary search filters popover housing `Scope` and `Status` controls (`M14.2`).
+struct SearchFilterPopoverView: View {
+    @Binding var scope: SearchSourceScope
+    @Binding var statusFilter: FileStatus?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Search Filters")
+                    .font(.headline)
+                Spacer()
+                if scope != .all || statusFilter != nil {
+                    Button("Reset") {
+                        scope = .all
+                        statusFilter = nil
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Search Field")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("Scope", selection: $scope) {
+                    Text("All Fields").tag(SearchSourceScope.all)
+                    Text("Filename").tag(SearchSourceScope.filename)
+                    Text("Content").tag(SearchSourceScope.content)
+                    Text("OCR Text").tag(SearchSourceScope.ocr)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("File Status")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("Status", selection: $statusFilter) {
+                    Text("All Statuses").tag(FileStatus?.none)
+                    Text("Active").tag(FileStatus?.some(.active))
+                    Text("Missing").tag(FileStatus?.some(.missing))
+                    Text("Inaccessible").tag(FileStatus?.some(.inaccessible))
+                    Text("Trashed").tag(FileStatus?.some(.trashed))
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(14)
+        .frame(width: 240)
+    }
+}
+
 /// Pagination bar rendered when more stored file summaries are available.
 struct SearchLoadMoreBar: View {
     let shownCount: Int

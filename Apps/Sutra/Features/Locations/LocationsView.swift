@@ -187,6 +187,14 @@ private struct LocationRowView: View {
                             tint: .secondary
                         )
                     }
+
+                    if let metrics, metrics.isPreparing {
+                        SutraBadgePill(
+                            text: "Preparing \(metrics.pendingJobCount)…",
+                            symbolName: "arrow.trianglehead.2.clockwise",
+                            tint: SutraTheme.copperAccent
+                        )
+                    }
                 }
 
                 Text(root.path)
@@ -218,28 +226,41 @@ private struct LocationRowView: View {
             if root.accessStatus != .accessible {
                 Button("Re-grant Access…", action: onReauthorize)
                     .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .disabled(isScanning)
             }
 
             Button("Exclusions…", action: onEditExclusions)
+                .controlSize(.small)
                 .disabled(isScanning)
-
-            Button(action: onRevealInFinder) {
-                Image(systemName: "arrow.up.forward.square")
-            }
-            .help("Reveal folder in Finder")
-            .accessibilityLabel("Reveal \(root.displayName) in Finder")
 
             Button("Scan Now", action: onScanNow)
+                .controlSize(.small)
                 .disabled(isScanning)
 
-            Button(role: .destructive, action: onRemove) {
-                Image(systemName: "trash")
+            Menu {
+                Button("Reveal in Finder", action: onRevealInFinder)
+                Divider()
+                Button("Remove Location…", role: .destructive, action: onRemove)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.body)
             }
-            .help("Remove folder location from Sutra")
-            .accessibilityLabel("Remove \(root.displayName)")
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("More location actions")
+            .accessibilityLabel("More actions for \(root.displayName)")
         }
         .padding(.vertical, 5)
+        .contextMenu {
+            Button("Scan Now", action: onScanNow)
+                .disabled(isScanning)
+            Button("Exclusions…", action: onEditExclusions)
+                .disabled(isScanning)
+            Button("Reveal in Finder", action: onRevealInFinder)
+            Divider()
+            Button("Remove Location…", role: .destructive, action: onRemove)
+        }
     }
 
     private func statusLabel(for status: RootAccessStatus) -> String {

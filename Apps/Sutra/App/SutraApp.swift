@@ -141,8 +141,9 @@ private struct SutraMenuBarMenuContent: View {
         if store.isAppLocked {
             return "Sutra • Locked"
         }
-        if store.isScanning {
-            return "Sutra • Preparing files…"
+        if store.indexingProgress.isVisible && !store.indexingProgress.isPaused {
+            let status = store.indexingProgress.statusLine
+            return status.isEmpty ? "Sutra • Preparing files…" : "Sutra • \(status)"
         }
         return "Sutra • \(store.activeFileCount) files across \(store.roots.count) location(s)"
     }

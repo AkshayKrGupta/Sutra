@@ -7,13 +7,49 @@ import SutraIPC
 import SutraPersistence
 import SutraProcessing
 
-/// Snapshot describing active scan/extraction progress for Activity and MainWindow strips.
+/// Snapshot describing active scan/extraction progress for Overview, Activity, and MainWindow strips.
 struct IndexingProgressState: Equatable, Sendable {
+    enum Phase: Equatable, Sendable {
+        case idle
+        case discovering
+        case preparing
+        case paused
+        case attention
+    }
+
     let completedCount: Int
     let totalCount: Int
     let pendingCount: Int
     let isScanning: Bool
     let isPaused: Bool
+    let failedCount: Int
+    let activeRootName: String?
+
+    init(
+        completedCount: Int,
+        totalCount: Int,
+        pendingCount: Int,
+        isScanning: Bool,
+        isPaused: Bool,
+        failedCount: Int = 0,
+        activeRootName: String? = nil
+    ) {
+        self.completedCount = completedCount
+        self.totalCount = totalCount
+        self.pendingCount = pendingCount
+        self.isScanning = isScanning
+        self.isPaused = isPaused
+        self.failedCount = failedCount
+        self.activeRootName = activeRootName
+    }
+
+    var phase: Phase {
+        if isPaused { return .paused }
+        if pendingCount > 0 { return .preparing }
+        if isScanning { return .discovering }
+        if failedCount > 0 { return .attention }
+        return .idle
+    }
 
     var isVisible: Bool {
         isScanning || pendingCount > 0
@@ -35,6 +71,32 @@ struct IndexingProgressState: Equatable, Sendable {
         }
         return isScanning ? "Scanning folders for changes…" : ""
     }
+
+    var detailLine: String {
+        switch phase {
+        case .discovering:
+            if let activeRootName {
+                return "Discovering files in \(activeRootName)…"
+            }
+            return "Scanning chosen folders for new or updated files…"
+        case .preparing:
+            if let activeRootName {
+                return
+                    "Extracting text and images in \(activeRootName) — already-prepared files are ready to search."
+            }
+            return
+                "Extracting text and images in the background — already-prepared files are ready to search."
+        case .paused:
+            return pendingCount > 0
+                ? "Automatic preparation is paused with \(pendingCount) file(s) remaining."
+                : "Automatic preparation is paused."
+        case .attention:
+            return
+                "\(failedCount) file(s) could not be read automatically. Review details in Activity."
+        case .idle:
+            return ""
+        }
+    }
 }
 
 /// Coordinates folder locations, manual/drop scans, background helper registration, and job retries.
@@ -49,10 +111,21 @@ final class LocationsCoordinator {
     var activeFileCount: Int = 0
     var extractedContentCount: Int = 0
     var queuedJobCount: Int = 0
+    var runningJobCount: Int = 0
+    var retryScheduledJobCount: Int = 0
     var completedJobCount: Int = 0
     var failedJobCount: Int = 0
     var skippedJobCount: Int = 0
     var isScanning: Bool = false
+
+    var pendingJobCount: Int {
+        queuedJobCount + runningJobCount + retryScheduledJobCount
+    }
+
+    var hasActiveScanSession: Bool {
+        recentSessions.first?.status == .running
+    }
+
     var helperStatus = HelperStatusDetail(
         state: .unavailable,
         requiresSystemSettingsApproval: false,
@@ -61,13 +134,19 @@ final class LocationsCoordinator {
     var isUpdatingHelper: Bool = false
 
     func progressState(isPaused: Bool) -> IndexingProgressState {
-        let total = completedJobCount + queuedJobCount
+        let pending = pendingJobCount
+        let total = completedJobCount + pending
+        let activeRootName = roots.first(where: {
+            (rootMetricsByID[$0.id]?.pendingJobCount ?? 0) > 0
+        })?.displayName
         return IndexingProgressState(
             completedCount: completedJobCount,
             totalCount: total,
-            pendingCount: queuedJobCount,
-            isScanning: isScanning,
-            isPaused: isPaused
+            pendingCount: pending,
+            isScanning: isScanning || hasActiveScanSession,
+            isPaused: isPaused,
+            failedCount: failedJobCount,
+            activeRootName: activeRootName
         )
     }
 
@@ -340,6 +419,8 @@ final class LocationsCoordinator {
         self.activeFileCount = health.activeFileCount
         self.extractedContentCount = health.extractedContentCount
         self.queuedJobCount = health.queuedJobCount
+        self.runningJobCount = health.runningJobCount
+        self.retryScheduledJobCount = health.retryScheduledJobCount
         self.completedJobCount = health.completedJobCount
         self.failedJobCount = health.failedJobCount
         self.skippedJobCount = health.skippedJobCount
@@ -354,6 +435,8 @@ final class LocationsCoordinator {
         activeFileCount = 0
         extractedContentCount = 0
         queuedJobCount = 0
+        runningJobCount = 0
+        retryScheduledJobCount = 0
         completedJobCount = 0
         failedJobCount = 0
         skippedJobCount = 0

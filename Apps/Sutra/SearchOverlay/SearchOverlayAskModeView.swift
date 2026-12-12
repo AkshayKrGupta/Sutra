@@ -71,10 +71,13 @@ struct SearchOverlayAskModeView: View {
                         .font(.caption)
                 }
 
-                Text(response.answerText)
-                    .font(.callout)
-                    .lineLimit(6)
-                    .textSelection(.enabled)
+                ScrollView {
+                    Text(response.answerText)
+                        .font(.callout)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 200)
 
                 if !response.citations.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {

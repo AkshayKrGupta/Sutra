@@ -80,19 +80,21 @@ struct OrganizerView: View {
 
                     Spacer()
 
-                    Button {
-                        Task {
-                            await store.analyzeOrganizerFolder(
-                                rootID: store.selectedOrganizerRootID)
+                    if store.organizerProposal != nil {
+                        Button {
+                            Task {
+                                await store.analyzeOrganizerFolder(
+                                    rootID: store.selectedOrganizerRootID)
+                            }
+                        } label: {
+                            Label(
+                                store.isAnalyzingOrganizer ? "Analyzing…" : "Re-Analyze",
+                                systemImage: "arrow.clockwise"
+                            )
                         }
-                    } label: {
-                        Label(
-                            store.isAnalyzingOrganizer ? "Analyzing…" : "Analyze Folder",
-                            systemImage: "sparkles.rectangle.stack"
-                        )
+                        .controlSize(.small)
+                        .disabled(store.isAnalyzingOrganizer || store.roots.isEmpty)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isAnalyzingOrganizer || store.roots.isEmpty)
                 }
 
                 if !store.roots.isEmpty {
@@ -186,7 +188,7 @@ struct OrganizerView: View {
                         }
                     }
                     Divider()
-                    ForEach(proposal.suggestedCategories) { bucket in
+                    ForEach(proposal.suggestedCategories.prefix(8)) { bucket in
                         let isActive =
                             moveFilterText.caseInsensitiveCompare(bucket.category) == .orderedSame
                         Button {
@@ -330,6 +332,7 @@ struct OrganizerView: View {
                         OrganizerMoveGroupCard(
                             category: category,
                             moves: categoryMoves,
+                            initiallyExpanded: sortedCategories.count <= 3,
                             customFolderName: Binding(
                                 get: {
                                     store.maintenance.customOrganizerCategoryNames[category]

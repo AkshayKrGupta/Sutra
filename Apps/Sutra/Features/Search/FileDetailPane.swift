@@ -16,6 +16,7 @@ struct FileDetailPane: View {
     let onCopyPath: () -> Void
     var onAddTag: ((String, String) async -> Void)?
     var onRemoveTag: ((String) async -> Void)?
+    var onClose: (() -> Void)? = nil
 
     @State private var newTagText: String = ""
     @State private var showAllPages: Bool = false
@@ -68,6 +69,15 @@ struct FileDetailPane: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            if let onClose {
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Close inspector")
+                .accessibilityLabel("Close inspector")
+            }
         }
     }
 
@@ -194,26 +204,33 @@ struct FileDetailPane: View {
 
     private var metadataSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            metadataRow("Status", summary.file.status.rawValue)
+            metadataRow("Status", summary.file.status.rawValue.capitalized)
             metadataRow("Path", summary.file.path, monospaced: true)
             metadataRow(
                 "Size",
                 ByteCountFormatter.string(fromByteCount: summary.file.sizeBytes, countStyle: .file)
             )
-            metadataRow("UTI", summary.file.uti, monospaced: true)
             if let modified = summary.file.modifiedAt {
                 metadataRow("Modified", modified.formatted(date: .abbreviated, time: .shortened))
             }
             if let created = summary.file.createdAt {
                 metadataRow("Created", created.formatted(date: .abbreviated, time: .shortened))
             }
-            metadataRow("Revision Token", summary.file.identity.revisionToken, monospaced: true)
-            metadataRow(
-                "System Identity",
-                summary.file.identity.hasPersistentSystemIdentity
-                    ? "Volume + Resource ID stored" : "Path-based fallback"
-            )
-            metadataRow("Internal ID", summary.file.id.uuidString, monospaced: true)
+            DisclosureGroup("Technical Details") {
+                VStack(alignment: .leading, spacing: 8) {
+                    metadataRow("UTI", summary.file.uti, monospaced: true)
+                    metadataRow("Revision Token", summary.file.identity.revisionToken, monospaced: true)
+                    metadataRow(
+                        "System Identity",
+                        summary.file.identity.hasPersistentSystemIdentity
+                            ? "Volume + Resource ID stored" : "Path-based fallback"
+                    )
+                    metadataRow("Internal ID", summary.file.id.uuidString, monospaced: true)
+                }
+                .padding(.top, 6)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
         }
     }
 

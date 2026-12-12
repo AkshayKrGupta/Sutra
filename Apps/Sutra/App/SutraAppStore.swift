@@ -68,10 +68,14 @@ final class SutraAppStore {
     var activeFileCount: Int { locations.activeFileCount }
     var extractedContentCount: Int { locations.extractedContentCount }
     var queuedJobCount: Int { locations.queuedJobCount }
+    var runningJobCount: Int { locations.runningJobCount }
+    var retryScheduledJobCount: Int { locations.retryScheduledJobCount }
+    var pendingJobCount: Int { locations.pendingJobCount }
     var completedJobCount: Int { locations.completedJobCount }
     var failedJobCount: Int { locations.failedJobCount }
     var skippedJobCount: Int { locations.skippedJobCount }
     var isScanning: Bool { locations.isScanning }
+    var hasActiveScanSession: Bool { locations.hasActiveScanSession }
     var indexingProgress: IndexingProgressState {
         locations.progressState(isPaused: security.preferences.isIndexingPaused)
     }

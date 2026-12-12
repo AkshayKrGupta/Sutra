@@ -24,6 +24,7 @@ conversational AI or automatic organisation.
 | **M11** | Duplicate UX, scale optimization (`50k+` images) & at-rest security (`v0.4`) | Completed |
 | **M12** | Ask My Files (`?` mode) & hybrid semantic retrieval (`v0.5`) | Completed |
 | **M13** | Clean code governance, Swift 6 profiling & E2E test hardening | Planned |
+| **M14** | UX clarity, live background visibility & view decongestion (`v0.6`) | Completed |
 
 ### M0 --- Project foundation
 
@@ -190,6 +191,17 @@ occurs without explicit user approval.
 -   Expand `SutraAppTests` coordinator/overlay unit coverage, live XPC helper + `FSEvents` integration tests, `100k`-file performance regression gates, and programmatic VoiceOver/appearance audits.
 
 **Exit criteria:** automated quality, concurrency, scale, and accessibility gates cover M0--M12 end-to-end.
+
+### M14 --- UX clarity, live background visibility and view decongestion (`v0.6`)
+
+> Full specification in [`MILESTONES_M8_ONWARD.md`](MILESTONES_M8_ONWARD.md#m14-----ux-clarity-live-background-visibility--view-decongestion-v06).
+
+-   **M14.1 (Live Progress):** Surface active file discovery and background extraction progress across `Overview`, `Locations`, `Onboarding`, and `MenuBarExtra`, tracking running/retry-scheduled jobs continuously.
+-   **M14.2 (Search Default View):** Hide the empty right-hand inspector until selection, tuck secondary `Scope`/`Status` pickers into a `Filters` popover, and replace the 500-row initial dump with a calm Search landing view.
+-   **M14.3 (Ask My Files Default View):** Collapse the source inspector until citations exist, center the empty conversation hero with starter prompts, and replace raw type text input with clean scope menus.
+-   **M14.4 (Secondary Screens Polish):** De-crowd `Locations`, `Activity`, `Organizer`, `Duplicates`, `Settings`, `SearchOverlay` Ask mode, and `AppLockOverlayView` for `620×460` minimum layouts and progressive disclosure.
+
+**Exit criteria:** background preparation is clearly visible on `Overview`, `Search` and `Ask My Files` load cleanly without congestion, and `swift test` passes across all suites.
 
 ## 3. MVP / v0.1 release scope
 

@@ -185,6 +185,16 @@ struct OnboardingView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
+                if store.indexingProgress.isVisible {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("\(store.indexingProgress.statusLine) You can continue setup while Sutra finishes in the background.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 2)
+                }
             }
         }
     }

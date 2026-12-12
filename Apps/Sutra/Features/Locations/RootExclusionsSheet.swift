@@ -11,6 +11,7 @@ struct RootExclusionsSheet: View {
     @State private var draftPatterns: [String]
     @State private var newPatternText: String = ""
     @State private var previewIgnoredCount: Int = 0
+    @State private var isPreviewLoading: Bool = false
 
     init(
         root: ScanRoot,
@@ -76,11 +77,21 @@ struct RootExclusionsSheet: View {
             }
 
             HStack {
-                SutraBadgePill(
-                    text: "\(previewIgnoredCount) matching item(s) on disk",
-                    symbolName: "eye.slash",
-                    tint: SutraTheme.copperAccent
-                )
+                if isPreviewLoading {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Counting matching items…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    SutraBadgePill(
+                        text: "\(previewIgnoredCount) matching item(s) on disk",
+                        symbolName: "eye.slash",
+                        tint: SutraTheme.copperAccent
+                    )
+                }
                 Spacer()
                 Button("Reset Defaults") {
                     draftPatterns = ScanRootExclusionMatcher.defaultPatterns
@@ -100,11 +111,15 @@ struct RootExclusionsSheet: View {
         .padding(20)
         .frame(width: 440)
         .task(id: draftPatterns) {
+            isPreviewLoading = true
             let rootPath = root.path
             let patterns = draftPatterns
-            previewIgnoredCount = await Task.detached(priority: .utility) {
+            let count = await Task.detached(priority: .utility) {
                 FolderScanService.previewExcludedPathCount(rootPath: rootPath, patterns: patterns)
             }.value
+            guard !Task.isCancelled else { return }
+            previewIgnoredCount = count
+            isPreviewLoading = false
         }
     }
 

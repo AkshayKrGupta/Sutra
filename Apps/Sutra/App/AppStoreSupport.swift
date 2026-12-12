@@ -9,10 +9,27 @@ struct RootMetricsSummary: Sendable, Equatable {
     let activeFileCount: Int
     let totalBytes: Int64
     let extractedCount: Int
+    let pendingJobCount: Int
+
+    init(
+        activeFileCount: Int,
+        totalBytes: Int64,
+        extractedCount: Int,
+        pendingJobCount: Int = 0
+    ) {
+        self.activeFileCount = activeFileCount
+        self.totalBytes = totalBytes
+        self.extractedCount = extractedCount
+        self.pendingJobCount = pendingJobCount
+    }
 
     var coveragePercent: Int {
         guard activeFileCount > 0 else { return 0 }
         return Int((Double(extractedCount) / Double(activeFileCount) * 100.0).rounded())
+    }
+
+    var isPreparing: Bool {
+        pendingJobCount > 0
     }
 }
 
@@ -185,6 +202,24 @@ enum AppDatabaseSupport {
     private static func loadRootMetricsByID(
         on conn: SQLiteConnection
     ) throws -> [UUID: RootMetricsSummary] {
+        let pendingStmt = try conn.prepare(
+            """
+            SELECT f.root_id, COUNT(*)
+            FROM processing_jobs pj
+            JOIN files f ON f.id = pj.file_id
+            WHERE pj.status IN ('queued', 'running', 'retry_scheduled')
+              AND f.status = 'active'
+            GROUP BY f.root_id;
+            """
+        )
+        var pendingByRoot: [UUID: Int] = [:]
+        while try pendingStmt.step() {
+            guard let idText = pendingStmt.columnText(0), let id = UUID(uuidString: idText) else {
+                continue
+            }
+            pendingByRoot[id] = pendingStmt.columnInt(1) ?? 0
+        }
+
         let stmt = try conn.prepare(
             """
             SELECT f.root_id,
@@ -206,7 +241,8 @@ enum AppDatabaseSupport {
             metrics[id] = RootMetricsSummary(
                 activeFileCount: stmt.columnInt(1) ?? 0,
                 totalBytes: stmt.columnInt64(2) ?? 0,
-                extractedCount: stmt.columnInt(3) ?? 0
+                extractedCount: stmt.columnInt(3) ?? 0,
+                pendingJobCount: pendingByRoot[id] ?? 0
             )
         }
         return metrics

@@ -52,10 +52,9 @@ struct SearchOverlayFooterBar: View {
             } else if state.mode == .fileSearch, let hit = state.selectedResult {
                 Button("Open ↩") { onAction(.open, hit) }
                 Button("Quick Look ⌘Y") { onAction(.quickLook, hit) }
-                Button(state.isInspectorPresented ? "Hide Preview ⌘I" : "Preview ⌘I") {
+                Button(state.isInspectorPresented ? "Hide ⌘I" : "Preview ⌘I") {
                     state.isInspectorPresented.toggle()
                 }
-                Button("Copy Path ⌘C") { onAction(.copyPath, hit) }
                 Button("Actions ⌘K") { state.isActionPalettePresented.toggle() }
             } else if state.mode == .commandMode {
                 Text("↑↓ Select • ↩ Run command • Esc Dismiss")

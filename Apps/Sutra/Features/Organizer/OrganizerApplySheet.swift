@@ -5,6 +5,7 @@ import SwiftUI
 struct OrganizerMoveGroupCard: View {
     let category: String
     let moves: [ProposedFileMove]
+    var initiallyExpanded: Bool = true
     @Binding var customFolderName: String
     let selectedIDs: Set<UUID>
     let resolvedDestination: (ProposedFileMove) -> String
@@ -13,7 +14,33 @@ struct OrganizerMoveGroupCard: View {
     let onQuickLook: (String) -> Void
     let onRevealInFinder: (String) -> Void
 
-    @State private var isExpanded = true
+    @State private var isExpanded: Bool
+    @State private var isRenamePopoverPresented = false
+
+    init(
+        category: String,
+        moves: [ProposedFileMove],
+        initiallyExpanded: Bool = true,
+        customFolderName: Binding<String>,
+        selectedIDs: Set<UUID>,
+        resolvedDestination: @escaping (ProposedFileMove) -> String,
+        onToggleCategory: @escaping (Bool) -> Void,
+        onToggleMove: @escaping (UUID) -> Void,
+        onQuickLook: @escaping (String) -> Void,
+        onRevealInFinder: @escaping (String) -> Void
+    ) {
+        self.category = category
+        self.moves = moves
+        self.initiallyExpanded = initiallyExpanded
+        self._customFolderName = customFolderName
+        self.selectedIDs = selectedIDs
+        self.resolvedDestination = resolvedDestination
+        self.onToggleCategory = onToggleCategory
+        self.onToggleMove = onToggleMove
+        self.onQuickLook = onQuickLook
+        self.onRevealInFinder = onRevealInFinder
+        self._isExpanded = State(initialValue: initiallyExpanded)
+    }
 
     private var selectedCountInCategory: Int {
         moves.filter { selectedIDs.contains($0.fileID) }.count
@@ -63,14 +90,41 @@ struct OrganizerMoveGroupCard: View {
 
                     Spacer()
 
-                    HStack(spacing: 4) {
-                        Text("Target folder:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        TextField(category, text: $customFolderName)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 150)
-                            .controlSize(.small)
+                    Button {
+                        isRenamePopoverPresented.toggle()
+                    } label: {
+                        Label(
+                            customFolderName == category
+                                ? "Rename Folder" : "Folder: \(customFolderName)",
+                            systemImage: "pencil"
+                        )
+                        .font(.caption)
+                    }
+                    .controlSize(.small)
+                    .popover(isPresented: $isRenamePopoverPresented, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Target Folder Name")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            TextField(category, text: $customFolderName)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 210)
+                            HStack {
+                                if customFolderName != category {
+                                    Button("Reset") {
+                                        customFolderName = category
+                                    }
+                                    .controlSize(.small)
+                                }
+                                Spacer()
+                                Button("Done") {
+                                    isRenamePopoverPresented = false
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(12)
                     }
                 }
 
