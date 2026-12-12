@@ -14,7 +14,7 @@
 | **M9** | Search UX Polish, Tags & Smart Collections | Highlighted snippets, overlay preview pane, ergonomic shortcuts, tag UI/CLI, Smart Collections, optional AFM query intent | `v0.2` | Completed |
 | **M10** | Safe Organizer Apply, Exclusions & Richer Formats | Hierarchy-aware Organizer with journaled Apply/Undo, per-root exclusion globs, iWork/EML/archive-TOC extraction, stepped Onboarding | `v0.3` | Completed |
 | **M11** | Duplicate UX, Scale & At-Rest Security | LSH image clustering, Smart Keep rules, metadata diff, loupe & Undo toast, DB security hardening & shell completions | `v0.4` | Completed |
-| **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` | Planned |
+| **M12** | Ask My Files (`?`) & Hybrid Semantic Retrieval | Local chunking + hybrid BM25/vector search, grounded AFM Q&A with clickable page citations in Overlay, App, and `sutra ask` | `v0.5` | Completed |
 | **M13** | Clean Code Governance, Profiling & E2E Test Hardening | Swift 6 concurrency/memory benchmarks, CI complexity/file-size guardrails, full GUI/Overlay/XPC integration & VoiceOver test suites | `v0.5+` / Continuous | Planned |
 
 ---
@@ -164,6 +164,8 @@ The v0.1 codebase (`~18,970` lines of Swift) has three high-growth files that co
 ---
 
 ## M12 --- Ask My Files (`?` Mode) & Hybrid Semantic Retrieval (`v0.5`)
+
+**Status:** Completed (`ADR-036`). Implemented SQLite schema `v8` (`content_chunks`, `chunk_embeddings`, `chunks_fts` in `ContentChunkRepository`), overlapping page-aligned chunking (`PageTextChunker`), on-device `NaturalLanguage` + `Accelerate` (`vDSP`) hybrid BM25/cosine Reciprocal Rank Fusion (`HybridRetrievalService`), strictly validated grounded Q&A with deterministic offline fallback (`AskMyFilesService`), `sutra ask`, live `?` Ask mode + handoff in `SearchOverlayView`, and the `AskMyFilesView` sidebar tab with cited-page jump (`AskCoordinator`).
 
 Implements deferred capability `PRODUCT_SPEC.md` §6.5 and `ADR-010` (`?` prefix).
 

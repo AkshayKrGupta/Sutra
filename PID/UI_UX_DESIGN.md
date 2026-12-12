@@ -72,7 +72,7 @@ users with too many metadata fields.
 
 -   Normal typing: file search.
 -   `>` prefix: command mode.
--   `?` prefix: reserved for future Ask My Files.
+-   `?` prefix: Ask My Files grounded passage retrieval & optional on-device synthesis (`M12`).
 
 Show concise examples in an empty state or contextual hint. Do not force
 users to learn operators before they can search.
@@ -81,12 +81,12 @@ users to learn operators before they can search.
 
 Use a standard macOS window with a Finder-inspired sidebar.
 
-Navigation: - Overview - Search - Organizer - Duplicates - Ask My Files
-(deferred) - Locations - Activity - Settings - **Smart Collections**
-sidebar section (starter + user-saved dynamic filter queries that jump
-straight to Search).
+Navigation: - Overview - Search - Ask My Files - Organizer - Duplicates -
+Locations - Activity - Settings - **Smart Collections** sidebar section
+(starter + user-saved dynamic filter queries that jump straight to
+Search).
 
-Keyboard shortcuts: `⌘1`--`⌘7` switches primary sidebar sections and
+Keyboard shortcuts: `⌘1`--`⌘8` switches primary sidebar sections and
 `⌘F` focuses the Main Search bar from anywhere in the main window.
 
 Use native toolbar controls and standard window behaviour. The main

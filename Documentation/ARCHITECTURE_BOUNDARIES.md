@@ -8,6 +8,7 @@ Apps/Sutra (SwiftUI + AppKit) ──┬──> SutraAuthentication ────�
 Sources/SutraBackground       ──┼──> SutraFileOperations ──> SutraFileSystem ───────────────┤
 Sources/sutra (CLI)           ──┼──> SutraSearch         ───────────────────────────────────┤
                                 ├──> SutraProcessing     ──> SutraExtraction ──> SutraVision ──┼──> SutraCore
+                                │                        └──> SutraSearch    ──┘
                                 ├──> SutraPersistence    ───────────────────────────────────┤
                                 ├──> SutraIPC            ───────────────────────────────────┤
                                 └──> SutraConfiguration  ───────────────────────────────────┘

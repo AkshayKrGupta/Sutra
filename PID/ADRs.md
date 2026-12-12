@@ -436,3 +436,19 @@ Remaining domain modules (`SutraPersistence`, `SutraFileSystem`,
     -   *SQLCipher:* macOS system `libsqlite3` omits encryption hooks (`sqlite3_key`); adopting SQLCipher would require bundling a custom C SQLite build, maintaining cryptographic build/FTS5 parity, violating the zero-third-party dependency constraint, and complicating Keychain Sharing entitlements across the unsigned standalone `sutra` CLI binary, `Sutra.app`, and `SutraBackground`.
     -   *CryptoKit column encryption:* Encrypting extracted text columns breaks FTS5 tokenization in `search_index_fts` and would constitute a custom encryption scheme prohibited by `TECHNICAL_DESIGN.md` §12.
     -   *Decision & Hardening:* Retain non-encrypted system `libsqlite3` + WAL for `v0.4`, harden database directories to `0700` and SQLite/WAL/SHM/lock files to `0600` owner-only permissions (reported in `sutra doctor`), rely on macOS FileVault for full-disk at-rest confidentiality, and surface explicit threat-model boundaries in `SettingsView` and `ADR-035` (silent single-UID Keychain decryption cannot defend against code already running in the unlocked user session). Re-evaluate SQLCipher post-v1 only if enterprise distribution adopts Developer ID Keychain Sharing across signed binaries.
+
+
+## ADR-036 --- M12 SQLite v8 page-aligned chunking, hybrid BM25/Accelerate retrieval, and strictly grounded Ask My Files
+
+**Status:** Accepted
+
+-   **Page-Aligned Chunking & Embeddings (`SutraPersistence`, `SutraSearch`, `SutraProcessing`):**
+    -   Persist SQLite schema `v8` adding `content_chunks` (linked to `files(id)` with `file_revision_token`, `page_number`, `page_label`, `source_kind`), `chunk_embeddings` (compact little-endian `[Float]` blobs via `VectorBlobCodec`), and `chunks_fts` virtual table (`ContentChunkRepository`).
+    -   Split `FilePageRecord` text via `PageTextChunker` (`240` words per chunk, `45`-word overlap) during `ExtractionJobWorker` extraction passes (and lazily via `HybridRetrievalService.syncPendingExtractedFiles` for pre-v8 databases), encoding semantic vectors through `NaturalLanguage.NLEmbedding` sentence embeddings with deterministic normalized hashed-trigram projection fallback and `Accelerate` (`vDSP_svesq`/`vDSP_vsdiv`/`vDSP_dotpr`) L2 normalization and cosine similarity.
+    -   Combine chunk-level FTS5 BM25 hits and `Accelerate` cosine rankings using Reciprocal Rank Fusion (`k = 60`), scoped strictly to `FileStatus.active`, valid matching `file_revision_token`, and optional folder/type/tag/root filters.
+-   **Grounded Q&A Contract (`SutraIntelligence`, `ADR-020`):**
+    -   Implement `AskMyFilesService` retrieving bounded top-K chunks (`<= 8` passages, `<= 5` excerpts of `<= 700` chars when synthesizing via `FoundationModels`), validating every returned `@Generable` citation (`AskMyFilesService.validateModelCitations`) strictly against the retrieved chunk indices, `fileID`, and `pageNumber` so hallucinated paths or pages are discarded.
+    -   Default cleanly to deterministic local excerpt synthesis with verified citations whenever Apple Foundation Models is off, unavailable, or lacks evidence (`insufficientEvidence = true` on empty retrieval).
+-   **Ask My Files UI, `?` Overlay Mode & CLI (`Apps/Sutra`, `Sources/sutra`):**
+    -   Activate `OverlaySearchMode.askMode` (`?` prefix) inside `SearchOverlayView` / `SearchOverlayAskModeView` with live passage retrieval, clickable file/page pills, and `Continue in Ask My Files` handoff into the dedicated `AskMyFilesView` sidebar tab (`⌘1`–`⌘8`, `AskCoordinator`) featuring split `FileDetailPane` cited-page navigation.
+    -   Add `sutra ask "<question>" [--folder ...] [--type ...] [--tag ...] [--limit <n>] [--json]` in `AskCommand` plus `sutra completions` entries.
