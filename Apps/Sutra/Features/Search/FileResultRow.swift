@@ -198,6 +198,7 @@ enum SnippetHighlightFormatting {
     static func attributedPageText(
         _ text: String,
         highlightingTerms terms: [String],
+        quotedSpan: String? = nil,
         highlightColor: Color = SutraTheme.copperAccent
     ) -> AttributedString {
         var attributed = AttributedString(text)
@@ -205,15 +206,14 @@ enum SnippetHighlightFormatting {
             terms
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.count >= 2 }
-        guard !normalizedTerms.isEmpty else { return attributed }
 
-        let lowerText = text.lowercased()
         for term in normalizedTerms {
-            let lowerTerm = term.lowercased()
-            var searchStart = lowerText.startIndex
-            while let range = lowerText.range(
-                of: lowerTerm, range: searchStart..<lowerText.endIndex)
-            {
+            var searchStart = text.startIndex
+            while let range = text.range(
+                of: term,
+                options: [.caseInsensitive, .diacriticInsensitive],
+                range: searchStart..<text.endIndex
+            ) {
                 if let attrRange = Range(range, in: attributed) {
                     attributed[attrRange].foregroundColor = highlightColor
                     attributed[attrRange].inlinePresentationIntent = .stronglyEmphasized
@@ -221,6 +221,48 @@ enum SnippetHighlightFormatting {
                 searchStart = range.upperBound
             }
         }
+
+        for candidate in quotedSpanCandidates(from: quotedSpan) {
+            var searchStart = text.startIndex
+            while let range = text.range(
+                of: candidate,
+                options: [.caseInsensitive, .diacriticInsensitive],
+                range: searchStart..<text.endIndex
+            ) {
+                if let attrRange = Range(range, in: attributed) {
+                    attributed[attrRange].foregroundColor = highlightColor
+                    attributed[attrRange].backgroundColor = highlightColor.opacity(0.18)
+                    attributed[attrRange].inlinePresentationIntent = .stronglyEmphasized
+                }
+                searchStart = range.upperBound
+            }
+        }
         return attributed
+    }
+
+    static func quotedSpanCandidates(from quotedSpan: String?) -> [String] {
+        guard let quotedSpan else { return [] }
+        let stripped =
+            quotedSpan
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "…", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard stripped.count >= 4 else { return [] }
+
+        var candidates: [String] = []
+        if stripped.count <= 220 {
+            candidates.append(stripped)
+        } else {
+            candidates.append(String(stripped.prefix(160)).trimmingCharacters(in: .whitespaces))
+        }
+        let segments =
+            stripped
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.count >= 6 }
+        for segment in segments where !candidates.contains(segment) {
+            candidates.append(segment)
+        }
+        return candidates
     }
 }

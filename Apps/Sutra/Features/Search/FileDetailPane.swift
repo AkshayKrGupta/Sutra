@@ -9,6 +9,7 @@ struct FileDetailPane: View {
     let inspection: FileInspectionDetail?
     var matchedPageNumber: Int?
     var highlightTerms: [String] = []
+    var quotedSpan: String?
     let onOpenFile: () -> Void
     let onQuickLook: () -> Void
     let onRevealInFinder: () -> Void
@@ -247,6 +248,15 @@ struct FileDetailPane: View {
                 }
             }
 
+            if PDFPageThumbnailLoader.isPDFFile(summary.file) {
+                PDFCitedPagePreviewCard(
+                    file: summary.file,
+                    pageNumber: matchedPageNumber ?? 1,
+                    quotedSpan: quotedSpan,
+                    onOpenFile: onOpenFile
+                )
+            }
+
             ForEach(displayedPages) { page in
                 pageCard(page)
                     .id("page-\(page.pageNumber)")
@@ -282,7 +292,8 @@ struct FileDetailPane: View {
                     Text(
                         SnippetHighlightFormatting.attributedPageText(
                             rawText,
-                            highlightingTerms: highlightTerms
+                            highlightingTerms: highlightTerms,
+                            quotedSpan: isMatched ? quotedSpan : nil
                         )
                     )
                     .font(.callout)

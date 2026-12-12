@@ -1,5 +1,7 @@
 import AppKit
+import CoreText
 import Foundation
+import PDFKit
 import SutraAuthentication
 import SutraFileOperations
 import SutraFileSystem
@@ -956,5 +958,63 @@ struct SutraAppTests {
         await store.submitAskQuestion()
         #expect(store.askTurns.count == 2)
         #expect(store.askTurns.last?.response.insufficientEvidence == true)
+    }
+
+    @Test("Quoted-span highlight styling and PDF page thumbnail renderer mark cited passages")
+    func quotedSpanHighlightAndPDFPageThumbnailPreviewTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraPDFPreview-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let pageText = "Quarterly tax withholding schedule for Sutra Corp."
+        let attributed = SnippetHighlightFormatting.attributedPageText(
+            pageText,
+            highlightingTerms: ["withholding"],
+            quotedSpan: "Quarterly tax withholding schedule…"
+        )
+        let hasSpanBackground = attributed.runs.contains { $0.backgroundColor != nil }
+        #expect(hasSpanBackground)
+
+        let pdfURL = base.appending(path: "tax-schedule.pdf")
+        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let consumer = CGDataConsumer(url: pdfURL as CFURL),
+            let pdfContext = CGContext(consumer: consumer, mediaBox: &mediaBox, nil)
+        else {
+            Issue.record("Failed to initialize CoreGraphics PDF context")
+            return
+        }
+        pdfContext.beginPDFPage(nil)
+        let attrLine = NSAttributedString(
+            string: pageText,
+            attributes: [.font: NSFont.systemFont(ofSize: 16)]
+        )
+        let ctLine = CTLineCreateWithAttributedString(attrLine)
+        pdfContext.textPosition = CGPoint(x: 72, y: 700)
+        CTLineDraw(ctLine, pdfContext)
+        pdfContext.endPDFPage()
+        pdfContext.closePDF()
+
+        let file = IndexedFile(
+            rootID: UUID(),
+            identity: FileIdentity(revisionToken: "pdf:1"),
+            path: pdfURL.path(percentEncoded: false),
+            filename: "tax-schedule.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 1024,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+        let loader = PDFPageThumbnailLoader(maxEntries: 8)
+        let asset = await loader.renderPageThumbnail(
+            for: file,
+            pageNumber: 1,
+            quotedSpan: "Quarterly tax withholding"
+        )
+        let unwrapped = try #require(asset)
+        #expect(unwrapped.pageNumber == 1)
+        #expect(unwrapped.pageCount == 1)
+        #expect(unwrapped.matchedSelectionCount >= 1)
     }
 }

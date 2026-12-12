@@ -256,6 +256,7 @@ struct AskMyFilesView: View {
                 highlightTerms: store.askTurns.last.map {
                     HybridRetrievalService.extractSearchTerms(from: $0.question)
                 } ?? [],
+                quotedSpan: citation.quotedSpan,
                 onOpenFile: { _ = store.openFile(path: citation.filePath) },
                 onQuickLook: { _ = store.openFile(path: citation.filePath) },
                 onRevealInFinder: { _ = store.revealInFinder(path: citation.filePath) },
