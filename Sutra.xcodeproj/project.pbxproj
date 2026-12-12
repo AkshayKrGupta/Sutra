@@ -67,6 +67,9 @@
 		AA0000010000000000000058 /* SutraAppStore+Host.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000063 /* SutraAppStore+Host.swift */; };
 		AA0000010000000000000059 /* SettingsDiagnosticsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000064 /* SettingsDiagnosticsSheet.swift */; };
 		AA0000010000000000000060 /* PDFCitedPagePreviewCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000065 /* PDFCitedPagePreviewCard.swift */; };
+		AA0000010000000000000061 /* IndexingProgressState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000066 /* IndexingProgressState.swift */; };
+		AA0000010000000000000062 /* FlowTagWrapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000067 /* FlowTagWrapView.swift */; };
+		AA0000010000000000000063 /* FilesMetadataView+Results.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000068 /* FilesMetadataView+Results.swift */; };
 		AA0000020000000000000001 /* SutraBackgroundMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* SutraBackgroundMain.swift */; };
 		AA0000020000000000000011 /* BackgroundHelperRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000025 /* BackgroundHelperRuntime.swift */; };
 		AA0000020000000000000002 /* SutraCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* SutraCore */; };
@@ -230,6 +233,9 @@
 		BB0000010000000000000063 /* SutraAppStore+Host.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SutraAppStore+Host.swift"; sourceTree = "<group>"; };
 		BB0000010000000000000064 /* SettingsDiagnosticsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDiagnosticsSheet.swift; sourceTree = "<group>"; };
 		BB0000010000000000000065 /* PDFCitedPagePreviewCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFCitedPagePreviewCard.swift; sourceTree = "<group>"; };
+		BB0000010000000000000066 /* IndexingProgressState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexingProgressState.swift; sourceTree = "<group>"; };
+		BB0000010000000000000067 /* FlowTagWrapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowTagWrapView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000068 /* FilesMetadataView+Results.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FilesMetadataView+Results.swift"; sourceTree = "<group>"; };
 		BB0000020000000000000001 /* Sutra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sutra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000002 /* SutraBackground */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SutraBackground; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000020000000000000003 /* sutra */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = sutra; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -364,6 +370,7 @@
 			isa = PBXGroup;
 			children = (
 				BB0000010000000000000039 /* LocationsCoordinator.swift */,
+				BB0000010000000000000066 /* IndexingProgressState.swift */,
 				BB0000010000000000000040 /* SearchCoordinator.swift */,
 				BB0000010000000000000045 /* SearchCoordinator+Curation.swift */,
 				BB0000010000000000000041 /* DuplicatesOrganizerCoordinator.swift */,
@@ -439,6 +446,7 @@
 			isa = PBXGroup;
 			children = (
 				BB0000010000000000000012 /* FilesMetadataView.swift */,
+				BB0000010000000000000068 /* FilesMetadataView+Results.swift */,
 				BB0000010000000000000015 /* FileResultRow.swift */,
 				BB0000010000000000000044 /* FileDetailPane.swift */,
 				BB0000010000000000000065 /* PDFCitedPagePreviewCard.swift */,
@@ -486,6 +494,7 @@
 				BB0000010000000000000022 /* SutraTheme.swift */,
 				BB0000010000000000000023 /* SutraBrandComponents.swift */,
 				BB0000010000000000000058 /* SutraThumbnailLoader.swift */,
+				BB0000010000000000000067 /* FlowTagWrapView.swift */,
 			);
 			path = Theme;
 			sourceTree = "<group>";
@@ -836,6 +845,9 @@
 				AA0000010000000000000058 /* SutraAppStore+Host.swift in Sources */,
 				AA0000010000000000000059 /* SettingsDiagnosticsSheet.swift in Sources */,
 				AA0000010000000000000060 /* PDFCitedPagePreviewCard.swift in Sources */,
+				AA0000010000000000000061 /* IndexingProgressState.swift in Sources */,
+				AA0000010000000000000062 /* FlowTagWrapView.swift in Sources */,
+				AA0000010000000000000063 /* FilesMetadataView+Results.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

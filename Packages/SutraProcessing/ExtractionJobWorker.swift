@@ -58,7 +58,7 @@ public struct ExtractionJobWorker: Sendable {
     }
 
     /// Drains claimable `processing_jobs` in bounded batches until queue is empty or cancelled.
-    public func processPendingJobs(batchLimit: Int = 32) async throws -> ExtractionBatchSummary {
+    public func processPendingJobs(batchLimit: Int = 12) async throws -> ExtractionBatchSummary {
         try await database.write { conn in
             _ = try ProcessingJobRepository.recoverRunningJobs(on: conn)
         }
