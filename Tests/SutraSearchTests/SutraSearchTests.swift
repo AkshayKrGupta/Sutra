@@ -541,4 +541,71 @@ struct SutraSearchTests {
         #expect(hits.first?.pageNumber == 2)
         #expect(!hits.contains { $0.fileID == trashedFile.id })
     }
+
+    @Test(
+        "HybridRetrievalService falls back to file_pages on read-only legacy database without content_chunks"
+    )
+    func readOnlyLegacyPageRetrievalFallback() async throws {
+        let (dir, dbURL) = try makeTempDatabaseURL()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let root = ScanRoot(path: "/tmp/LegacyDocs", displayName: "LegacyDocs")
+        let legacyFile = IndexedFile(
+            rootID: root.id,
+            identity: FileIdentity(revisionToken: "legacy:1"),
+            path: "/tmp/LegacyDocs/handbook.pdf",
+            filename: "handbook.pdf",
+            fileExtension: "pdf",
+            uti: "com.adobe.pdf",
+            sizeBytes: 2048,
+            createdAt: nil,
+            modifiedAt: nil
+        )
+        let page1 = FilePageRecord(
+            fileID: legacyFile.id,
+            pageNumber: 1,
+            label: "Page 1",
+            sourceKind: .pdfText,
+            text: "Table of contents and general welcome notes."
+        )
+        let page2 = FilePageRecord(
+            fileID: legacyFile.id,
+            pageNumber: 2,
+            label: "Page 2",
+            sourceKind: .pdfText,
+            text: "Emergency evacuation warden roster is managed by building facilities."
+        )
+        let content = FileContentRecord(
+            fileID: legacyFile.id,
+            extractorID: "pdfkit",
+            extractorVersion: "1.0",
+            status: .extracted,
+            fullText: "\(page1.text)\n\(page2.text)",
+            pageCount: 2,
+            characterCount: page1.text.count + page2.text.count + 1,
+            fileRevisionToken: legacyFile.identity.revisionToken
+        )
+
+        // Seed only indexed file + file_content + file_pages; intentionally skip content_chunks.
+        do {
+            let rwDB = try SutraDatabase(databaseURL: dbURL, mode: .readWrite)
+            try await rwDB.write { conn in
+                try ScanRootRepository.upsert(root, on: conn)
+                try IndexedFileRepository.upsert(legacyFile, metadata: nil, on: conn)
+                try FileContentRepository.upsert(content, pages: [page1, page2], on: conn)
+                try SearchIndexRepository.syncFile(fileID: legacyFile.id, on: conn)
+            }
+        }
+
+        // Query over strict read-only database handle to exercise lazy file_pages fallback.
+        let roDB = try SutraDatabase(databaseURL: dbURL, mode: .readOnly)
+        let hits = try await HybridRetrievalService().retrieve(
+            question: "Who manages the emergency evacuation warden roster?",
+            limit: 4,
+            in: roDB
+        )
+        #expect(!hits.isEmpty)
+        #expect(hits.first?.fileID == legacyFile.id)
+        #expect(hits.first?.pageNumber == 2)
+    }
 }

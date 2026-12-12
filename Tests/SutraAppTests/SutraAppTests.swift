@@ -1017,4 +1017,57 @@ struct SutraAppTests {
         #expect(unwrapped.pageCount == 1)
         #expect(unwrapped.matchedSelectionCount >= 1)
     }
+
+    @Test("Redacted store diagnostics report and VoiceOver accessibility invariants hold")
+    @MainActor
+    func diagnosticsReportAndAccessibilityInvariantsTest() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appending(path: "SutraDiagApp-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = base.appending(path: "SecretTaxFolder", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        try Data("Top secret account balance 554433".utf8).write(
+            to: folder.appending(path: "PrivateStatement.txt")
+        )
+
+        let storage = SutraStoragePaths(
+            applicationSupportDirectory: base.appending(
+                path: "AppSupport", directoryHint: .isDirectory),
+            cachesDirectory: base.appending(path: "Caches", directoryHint: .isDirectory)
+        )
+        let store = SutraAppStore(
+            storagePaths: storage,
+            helperController: BackgroundHelperController(
+                client: SutraXPCClient(machServiceName: "dev.sutra.test.unavailable")
+            )
+        )
+        await store.addAndScanFolder(at: folder)
+
+        let report = await store.buildRedactedDiagnosticsReport()
+        let jsonData = try DiagnosticsExportService.encodePrettyJSON(report)
+        let jsonText = String(decoding: jsonData, as: UTF8.self)
+        #expect(report.roots.totalRoots == 1)
+        #expect(report.roots.accessibleRoots == 1)
+        #expect(report.indexCounts.activeFiles == 1)
+        #expect(!jsonText.contains("SecretTaxFolder"))
+        #expect(!jsonText.contains("PrivateStatement"))
+        #expect(!jsonText.contains("554433"))
+
+        // VoiceOver & navigation metadata invariants
+        #expect(
+            MainSidebarSection.allCases.allSatisfy {
+                !$0.rawValue.isEmpty && !$0.symbolName.isEmpty
+            })
+        #expect(
+            OverlayCommandItem.allCommands.allSatisfy {
+                !$0.title.isEmpty && !$0.subtitle.isEmpty && !$0.symbolName.isEmpty
+            }
+        )
+        #expect(
+            OverlayFileAction.allCases.allSatisfy {
+                !$0.title.isEmpty && !$0.shortcutHint.isEmpty && !$0.symbolName.isEmpty
+            }
+        )
+    }
 }

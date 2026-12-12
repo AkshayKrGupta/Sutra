@@ -166,4 +166,161 @@ struct SutraBackgroundTests {
         await runtime.stop()
         #expect(indexedMatched)
     }
+
+    @Test(
+        "XPC handles exclusions + FSEvents ignore, tags, smart collections, and organizer apply/undo"
+    )
+    func xpcTagsCollectionsExclusionsAndOrganizerUndoTest() async throws {
+        let (base, storage) = try makeSandbox()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let folder = base.appending(path: "Workspace", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let invoiceURL = folder.appending(path: "monthly-invoice.txt")
+        try Data("Vendor invoice balance 450 USD".utf8).write(to: invoiceURL)
+
+        let runtime = BackgroundHelperRuntime(
+            storagePaths: storage,
+            fseventsDebounce: .milliseconds(100)
+        )
+        try await runtime.start()
+
+        let server = SutraXPCServer(anonymousWithHandler: runtime)
+        server.resume()
+        let client = SutraXPCClient(endpoint: server.endpoint)
+        defer { server.invalidate() }
+
+        guard
+            case .scanRoots(let roots) =
+                try await client.send(.addScanRoot(path: folder.path(percentEncoded: false))),
+            let root = roots.first
+        else {
+            Issue.record("Expected root returned from addScanRoot")
+            await runtime.stop()
+            return
+        }
+
+        _ = try await client.send(.startScan(rootID: root.id))
+
+        // Exclude *.secret before creating both .secret and .txt files via FSEvents
+        guard
+            case .scanRoots(let updatedRoots) =
+                try await client.send(
+                    .updateRootExclusions(rootID: root.id, patterns: ["*.secret"]))
+        else {
+            Issue.record("Expected .scanRoots from updateRootExclusions")
+            await runtime.stop()
+            return
+        }
+        #expect(updatedRoots.first?.exclusionPatterns == ["*.secret"])
+
+        try await Task.sleep(for: .milliseconds(150))
+        try Data("secret exclusion token".utf8).write(to: folder.appending(path: "hidden.secret"))
+        try Data("quarterly budget summary".utf8).write(to: folder.appending(path: "budget.txt"))
+
+        var budgetIndexed = false
+        for _ in 0..<25 {
+            if case .searchResults(let resp) = try await client.send(
+                .search(SearchQuery(rawQuery: "quarterly", terms: ["quarterly"]))
+            ), resp.totalMatchedCount == 1 {
+                budgetIndexed = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        #expect(budgetIndexed)
+
+        let secretSearch = try await client.send(
+            .search(SearchQuery(rawQuery: "exclusion", terms: ["exclusion"]))
+        )
+        if case .searchResults(let secretResp) = secretSearch {
+            #expect(secretResp.totalMatchedCount == 0)
+        }
+
+        // Tag CRUD via XPC
+        guard
+            case .searchResults(let invSearch) =
+                try await client.send(.search(SearchQuery(rawQuery: "Vendor", terms: ["Vendor"]))),
+            let invoiceID = invSearch.results.first?.file.id
+        else {
+            Issue.record("Expected invoice file in search results")
+            await runtime.stop()
+            return
+        }
+
+        if case .tags(let addedTags) =
+            try await client.send(.addTag(fileID: invoiceID, tag: "finance", source: "manual"))
+        {
+            #expect(addedTags.map(\.tag) == ["finance"])
+        } else {
+            Issue.record("Expected .tags from addTag")
+        }
+
+        if case .tags(let remainingTags) =
+            try await client.send(.removeTag(fileID: invoiceID, tag: "finance"))
+        {
+            #expect(remainingTags.isEmpty)
+        } else {
+            Issue.record("Expected .tags from removeTag")
+        }
+
+        // SmartCollection upsert & delete via XPC
+        let customCollection = SmartCollection(
+            name: "Vendor Invoices",
+            symbolName: "doc.text",
+            rawQuery: "Vendor"
+        )
+        if case .smartCollections(let savedCollections) =
+            try await client.send(.upsertSmartCollection(customCollection))
+        {
+            #expect(savedCollections.contains(where: { $0.id == customCollection.id }))
+        } else {
+            Issue.record("Expected .smartCollections from upsertSmartCollection")
+        }
+
+        if case .smartCollections(let afterDelete) =
+            try await client.send(.deleteSmartCollection(id: customCollection.id))
+        {
+            #expect(!afterDelete.contains(where: { $0.id == customCollection.id }))
+        } else {
+            Issue.record("Expected .smartCollections from deleteSmartCollection")
+        }
+
+        // Apply Organizer moves & Undo batch via XPC
+        let organizedDest =
+            folder
+            .appending(path: "Finance & Receipts", directoryHint: .isDirectory)
+            .appending(path: "monthly-invoice.txt")
+        let moveResp = try await client.send(
+            .applyOrganizerMoves(
+                requests: [
+                    FileMoveRequest(
+                        fileID: invoiceID,
+                        destinationPath: organizedDest.path(percentEncoded: false)
+                    )
+                ],
+                collisionPolicy: .renameWithSuffix
+            )
+        )
+        if case .fileOperations(let ops) = moveResp, let batchID = ops.first?.batchID {
+            #expect(
+                FileManager.default.fileExists(atPath: organizedDest.path(percentEncoded: false)))
+            #expect(!FileManager.default.fileExists(atPath: invoiceURL.path(percentEncoded: false)))
+
+            let undoResp = try await client.send(
+                .undoOperationBatch(batchID: batchID, allowCollisionRename: true)
+            )
+            if case .fileOperations(let undone) = undoResp {
+                #expect(!undone.isEmpty)
+                #expect(
+                    FileManager.default.fileExists(atPath: invoiceURL.path(percentEncoded: false)))
+            } else {
+                Issue.record("Expected .fileOperations from undoOperationBatch")
+            }
+        } else {
+            Issue.record("Expected .fileOperations from applyOrganizerMoves")
+        }
+
+        await runtime.stop()
+    }
 }
